@@ -270,10 +270,6 @@ func _actualizar_rubber_band() -> void:
 	else:
 		# El rival lidera sobre el jugador
 		var ventaja: float = -dist_proyectada
-		if not _ya_rebaso_aviso and ventaja > 2.5 and ventaja < 12.0:
-			_ya_rebaso_aviso = true
-			_sonar_rebase()
-		
 		if ventaja > 40.0:
 			_factor_rubber_band = 0.92 # Frenar ritmo para que la carrera sea reñida
 		elif ventaja > 18.0:
@@ -435,18 +431,6 @@ func _generar_chispas_choque(pos: Vector3, normal: Vector3) -> void:
 	get_tree().root.add_child(p)
 	p.global_position = pos
 	get_tree().create_timer(0.4).timeout.connect(p.queue_free)
-
-func _sonar_rebase() -> void:
-	var snd_path := "res://Sonidos_Carros/Extras/Sonido_Revaso.wav"
-	if ResourceLoader.exists(snd_path):
-		var snd := AudioStreamPlayer3D.new()
-		snd.stream = load(snd_path)
-		snd.volume_db = 2.5
-		snd.max_distance = 50.0
-		get_tree().root.add_child(snd)
-		snd.global_position = global_position
-		snd.play()
-		snd.finished.connect(snd.queue_free)
 
 func _sonar_pop_escape() -> void:
 	var idx := randi_range(1, 5)

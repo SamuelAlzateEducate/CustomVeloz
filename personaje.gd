@@ -111,6 +111,7 @@ var tiempo_rebufo: float = 0.0
 var impulso_rebase: float = 0.0
 var multiplicador_rebufo: float = 1.0
 var _snd_rebufo: AudioStreamPlayer = null
+var _cooldown_snd_rebufo: float = 0.0
 
 # ---- Estado del derrape realista ----
 var freno_mano_activo: bool = false   # true mientras se mantiene espacio (con velocidad suficiente)
@@ -189,7 +190,7 @@ func _inicializar_sonido_rebufo() -> void:
 	_snd_rebufo.name = "SonidoRebufo"
 	if ResourceLoader.exists("res://Sonidos_Carros/CarroRally_Personaje/rebufo_viento.wav"):
 		_snd_rebufo.stream = load("res://Sonidos_Carros/CarroRally_Personaje/rebufo_viento.wav")
-	_snd_rebufo.volume_db = -6.0
+	_snd_rebufo.volume_db = -16.0
 	_snd_rebufo.bus = "Master"
 	add_child(_snd_rebufo)
 
@@ -968,6 +969,7 @@ func _sonido_equipado() -> void:
 ## Permite al auto que va detrás ganar velocidad en el túnel aerodinámico de otro carro.
 ## Tras mantenerse 0.75s detrás, otorga un impulso de rebase (slingshot) con sonido de viento.
 func _actualizar_rebufo(delta: float) -> void:
+	_cooldown_snd_rebufo = maxf(_cooldown_snd_rebufo - delta, 0.0)
 	if impulso_rebase > 0.0:
 		impulso_rebase = maxf(impulso_rebase - delta, 0.0)
 
@@ -1004,9 +1006,10 @@ func _actualizar_rebufo(delta: float) -> void:
 		if tiempo_rebufo >= 0.75 and impulso_rebase <= 0.0:
 			impulso_rebase = 1.8 # 1.8 segundos de sobreimpulso para adelantar
 			tiempo_rebufo = 0.0
-			if _snd_rebufo and _snd_rebufo.stream and not _snd_rebufo.playing:
-				_snd_rebufo.pitch_scale = randf_range(1.05, 1.20)
-				_snd_rebufo.volume_db = -6.0
+			if _snd_rebufo and _snd_rebufo.stream and not _snd_rebufo.playing and _cooldown_snd_rebufo <= 0.0:
+				_cooldown_snd_rebufo = 3.5 # Evitar repeticiones molestas consecutivas
+				_snd_rebufo.pitch_scale = randf_range(0.96, 1.04)
+				_snd_rebufo.volume_db = -16.0
 				_snd_rebufo.play()
 	else:
 		en_rebufo = false
