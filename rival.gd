@@ -47,6 +47,12 @@ var _factor_rubber_band: float = 1.0
 var _desplazamiento_lateral: float = 0.0
 var _desplazamiento_objetivo: float = 0.0
 
+# --- Sensores de Evasión de Obstáculos y Rebase ---
+var _sesgo_evasion_volante: float = 0.0
+var _urgencia_evasion: float = 0.0
+var _cooldown_rebase_lado: float = 0.0
+var _lado_rebase_preferido: float = 1.0
+
 # --- Combate y Poderes ---
 @export var cohetes_cargados: int = 1
 var _timer_misil: float = 12.0
@@ -140,16 +146,23 @@ func _physics_process(delta: float) -> void:
 	# 2. Rubber-banding y evaluación de estado relativo al jugador
 	_actualizar_rubber_band()
 	
-	# 3. Navegación y Volante (Pure Pursuit con Look-ahead)
+	# 3. Escaneo sensorial de obstáculos frontales, chicanas y rebase
+	_escanear_entorno(delta)
+	
+	# 4. Navegación y Volante (Pure Pursuit + Evasión sensorial)
 	var volante: float = _calcular_volante(delta)
 	
-	# 4. Reducción realista de velocidad en curvas cerradas
+	# 5. Reducción realista de velocidad en curvas cerradas o evasión de obstáculos
 	var factor_curva: float = 1.0
 	if absf(volante) > 0.35:
 		factor_curva = clampf(1.0 - (absf(volante) - 0.35) * 0.30, 0.72, 1.0)
 	
-	# 5. Cálculo de velocidad objetivo según estado
-	var tope: float = (velocidad_maxima + _mejora_velocidad_temporal) * _factor_rubber_band * factor_curva
+	var factor_obstaculo: float = 1.0
+	if _urgencia_evasion > 0.35:
+		factor_obstaculo = clampf(1.0 - (_urgencia_evasion - 0.35) * 0.34, 0.70, 1.0)
+	
+	# 6. Cálculo de velocidad objetivo según estado
+	var tope: float = (velocidad_maxima + _mejora_velocidad_temporal) * _factor_rubber_band * factor_curva * factor_obstaculo
 	
 	if reloj_impactado > 0.0:
 		estado = Estado.IMPACTADO
@@ -215,8 +228,9 @@ func _calcular_volante(delta: float) -> float:
 		seg_fwd = -global_transform.basis.z
 	var seg_der: Vector3 = Vector3(-seg_fwd.z, 0.0, seg_fwd.x)
 	
-	# Suavizado del carril lateral
-	_desplazamiento_lateral = move_toward(_desplazamiento_lateral, _desplazamiento_objetivo, 2.5 * delta)
+	# Suavizado del carril lateral (más ágil si hay urgencia de evasión)
+	var tasa_carril: float = 5.8 if _urgencia_evasion > 0.20 else 2.5
+	_desplazamiento_lateral = move_toward(_desplazamiento_lateral, _desplazamiento_objetivo, tasa_carril * delta)
 	
 	var punto_actual_carril: Vector3 = destino_base + seg_der * _desplazamiento_lateral
 	var punto_sig_carril: Vector3 = p_sig + seg_der * _desplazamiento_lateral
@@ -228,8 +242,11 @@ func _calcular_volante(delta: float) -> float:
 	var local: Vector3 = transform.basis.inverse() * hacia
 	var volante: float = clampf(-local.x / maxf(local.z, 2.0), -1.0, 1.0)
 	
-	# Embestida intencional si el jugador está rueda a rueda
-	if is_instance_valid(jugador) and reloj_impactado <= 0.0:
+	# Inyección inmediata del sesgo de evasión sensorial
+	volante = clampf(volante + _sesgo_evasion_volante, -1.0, 1.0)
+	
+	# Embestida intencional si el jugador está rueda a rueda (solo si la pista está despejada)
+	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and _urgencia_evasion < 0.25:
 		var a_jug: Vector3 = jugador.global_position - global_position
 		var d_jug: float = a_jug.length()
 		if d_jug < 6.5:
@@ -262,11 +279,14 @@ func _actualizar_rubber_band() -> void:
 		else:
 			_factor_rubber_band = 1.03
 		
-		# Rebufo y adelantamiento: cambiar de carril para rebasar
-		if dist_proyectada < 14.0 and absf(diff.x) < 3.2:
+		# Rebufo y adelantamiento: cambiar de carril para rebasar limpiamente
+		if dist_proyectada < 14.0 and absf(diff.x) < 3.2 and _urgencia_evasion < 0.30:
 			estado = Estado.REBASAR
 			_factor_rubber_band = 1.12
-			_desplazamiento_objetivo = -signf(_desplazamiento_lateral) * 2.6
+			# Elegir el lado contrario al que está el jugador (el carril libre)
+			var diff_local: Vector3 = transform.basis.inverse() * diff
+			var lado_jugador: float = signf(diff_local.x) if absf(diff_local.x) > 0.4 else -signf(_desplazamiento_lateral)
+			_desplazamiento_objetivo = -lado_jugador * randf_range(2.4, 3.6)
 	else:
 		# El rival lidera sobre el jugador
 		var ventaja: float = -dist_proyectada
@@ -436,6 +456,114 @@ func _verificar_victoria_rival() -> void:
 		var partida: Node = get_tree().get_first_node_in_group("partida")
 		if partida and partida.has_method("perder") and not ConfigJuego.dos_jugadores:
 			partida.perder("¡%s cruzó la meta primero!" % name)
+
+## ============================================================
+## SISTEMA DE EVASIÓN SENSORIAL
+## ============================================================
+## Proyecta 5 "bigotes" radiales frente al carro (centro, +L, -L, +LL, -LL).
+## Si algún bigote choca con obstáculo (cono, barrera, pista) calcula
+## hacia qué lado hay más espacio libre y sesga el volante en esa dirección.
+## También gestiona el rebase al jugador moviéndose al carril opuesto.
+func _escanear_entorno(delta: float) -> void:
+	_cooldown_rebase_lado = maxf(_cooldown_rebase_lado - delta, 0.0)
+	
+	# No esquivar mientras estamos en trompo o impactados
+	if reloj_impactado > 0.0:
+		_sesgo_evasion_volante = move_toward(_sesgo_evasion_volante, 0.0, 4.0 * delta)
+		_urgencia_evasion = move_toward(_urgencia_evasion, 0.0, 3.0 * delta)
+		return
+	
+	var origen: Vector3 = global_position + Vector3(0.0, 0.5, 0.0)
+	var fwd: Vector3 = -global_transform.basis.z
+	var der: Vector3 = global_transform.basis.x
+	
+	# Distancia de visión proporcional a la velocidad (mínimo 8m, máximo 20m)
+	var dist_vista: float = clampf(5.0 + velocidad_actual * 0.55, 8.0, 20.0)
+	
+	# Capas a detectar: capa 2 (obstáculos/barreras)
+	var capa_obstaculos: int = 2
+	var mask_escaneo: int = capa_obstaculos  # solo conos y barreras
+	
+	# 5 bigotes: izquierda-lejano, izquierda, centro, derecha, derecha-lejano
+	# Positivo = empuja a la derecha (el carril opuesto libre)
+	# Negativo = empuja a la izquierda
+	var angulos: Array = [-0.55, -0.25, 0.0, 0.25, 0.55] # radianes
+	var pesos: Array   = [-1.0,  -0.6,  0.0,  0.6,  1.0] # peso de evasión
+	
+	var peligro_izq: float = 0.0
+	var peligro_der: float = 0.0
+	var peligro_max: float = 0.0
+	
+	var espacio = get_world_3d().direct_space_state
+	
+	for i in angulos.size():
+		var ang: float = angulos[i]
+		var dir_bigote: Vector3 = (fwd * cos(ang) + der * sin(ang)).normalized()
+		
+		var ray_params := PhysicsRayQueryParameters3D.create(
+			origen,
+			origen + dir_bigote * dist_vista,
+			mask_escaneo
+		)
+		ray_params.exclude = [self]
+		var hit: Dictionary = espacio.intersect_ray(ray_params)
+		
+		if hit.is_empty():
+			continue
+		
+		var dist_hit: float = (hit["position"] - origen).length()
+		# Urgencia: 1.0 justo delante, 0.0 en el límite de visión
+		var urgencia: float = 1.0 - clampf(dist_hit / dist_vista, 0.0, 1.0)
+		urgencia = urgencia * urgencia  # curva cuadrática: más urgente cuanto más cerca
+		
+		peligro_max = maxf(peligro_max, urgencia)
+		if pesos[i] < 0.0:   # bigote izquierdo detectó algo
+			peligro_izq = maxf(peligro_izq, urgencia * absf(float(pesos[i])))
+		elif pesos[i] > 0.0: # bigote derecho detectó algo
+			peligro_der = maxf(peligro_der, urgencia * float(pesos[i]))
+	
+	# Calcular sesgo: si hay más peligro a la izquierda, girar derecha (+), y viceversa
+	var nuevo_sesgo: float = 0.0
+	if peligro_izq > 0.05 or peligro_der > 0.05:
+		if peligro_izq > peligro_der:
+			nuevo_sesgo = peligro_izq * 0.9       # girar derecha
+		elif peligro_der > peligro_izq:
+			nuevo_sesgo = -peligro_der * 0.9      # girar izquierda
+		else:
+			# Empate: usar lado preferido (alterna cada vez que se activa)
+			nuevo_sesgo = _lado_rebase_preferido * 0.5
+	
+	# Si se detecta obstáculo también desplazar el carril
+	if peligro_max > 0.30:
+		var despl_objetivo: float = clampf(-nuevo_sesgo * 4.5, -5.5, 5.5)
+		# Solo actualizar si no estamos ya en ese carril
+		if absf(despl_objetivo - _desplazamiento_objetivo) > 0.5:
+			_desplazamiento_objetivo = despl_objetivo
+	elif peligro_max < 0.10:
+		# Pista despejada: volver gradualmente al carril base
+		_desplazamiento_objetivo = move_toward(_desplazamiento_objetivo, 
+			(1.2 if ("Fenyr" in name or "1" in name) else -1.2), 1.2 * delta)
+	
+	_urgencia_evasion = move_toward(_urgencia_evasion, peligro_max, 6.0 * delta)
+	_sesgo_evasion_volante = move_toward(_sesgo_evasion_volante, nuevo_sesgo, 5.0 * delta)
+	
+	# MANIOBRA DE REBASE AL JUGADOR
+	# Si el jugador está justo adelante, moverse al carril contrario para adelantarlo
+	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and _cooldown_rebase_lado <= 0.0:
+		var a_jug: Vector3 = jugador.global_position - global_position
+		a_jug.y = 0.0
+		var local_jug: Vector3 = transform.basis.inverse() * a_jug
+		
+		# El jugador está justo delante (no muy lejos ni muy cerca)
+		if dist_jug < 20.0 and local_jug.z < -1.5 and local_jug.z > -16.0 and absf(local_jug.x) < 3.5:
+			# El lado libre es el contrario al lado donde está el jugador
+			var lado_jug_local: float = signf(local_jug.x) if absf(local_jug.x) > 0.3 else _lado_rebase_preferido
+			var carril_rebase: float = -lado_jug_local * randf_range(2.5, 4.5)
+			
+			if _urgencia_evasion < 0.25:  # solo rebasar si la pista está despejada
+				_desplazamiento_objetivo = clampf(carril_rebase, -5.5, 5.5)
+				_lado_rebase_preferido = -_lado_rebase_preferido  # alternar para la próxima
+				_cooldown_rebase_lado = randf_range(3.0, 6.0)   # esperar antes del próximo
 
 func frenar_por_obstaculo(perdida_ms: float, tiempo_afectado: float = 0.8) -> void:
 	velocidad_actual = maxf(velocidad_actual - perdida_ms, 2.0)
