@@ -552,6 +552,7 @@ func _escanear_entorno(delta: float) -> void:
 	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and _cooldown_rebase_lado <= 0.0:
 		var a_jug: Vector3 = jugador.global_position - global_position
 		a_jug.y = 0.0
+		var dist_jug: float = a_jug.length()
 		var local_jug: Vector3 = transform.basis.inverse() * a_jug
 		
 		# El jugador está justo delante (no muy lejos ni muy cerca)
