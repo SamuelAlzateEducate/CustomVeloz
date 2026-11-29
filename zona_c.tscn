@@ -35,10 +35,10 @@ sky_material = SubResource("CieloMat")
 background_mode = 2
 sky = SubResource("Cielo")
 ambient_light_source = 2
-ambient_light_color = Color(0.18, 0.15, 0.26, 1)
-ambient_light_energy = 0.9
+ambient_light_color = Color(0.24, 0.22, 0.35, 1)
+ambient_light_energy = 1.15
 tonemap_mode = 2
-tonemap_exposure = 1.1
+tonemap_exposure = 1.25
 glow_enabled = true
 glow_levels/1 = 0.8
 glow_levels/2 = 0.6
@@ -95,9 +95,9 @@ objetivo = NodePath("../Personaje")
 script = ExtResource("2_toaxk")
 sol = NodePath("DirectionalLight3D")
 entorno = NodePath("WorldEnvironment")
-energia_sol = 2.2
-ambiente_dia = 1.25
-ambiente_noche = 0.55
+energia_sol = 2.8
+ambiente_dia = 1.45
+ambiente_noche = 0.92
 
 [node name="CicloDia" type="Node" parent="SistemaSol" unique_id=1124598050]
 script = ExtResource("3_e2xqd")
@@ -122,27 +122,31 @@ mesh = SubResource("BrilloMalla")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 11)
 
 [node name="FaroIzq" type="SpotLight3D" parent="Personaje" unique_id=1135086296]
-light_color = Color(1, 0.92941177, 0.7019608, 1)
-light_energy = 2.5
-spot_angle = 30.0
+light_color = Color(1, 0.97, 0.9, 1)
+light_energy = 5.0
+spot_range = 45.0
+spot_attenuation = 1.25
+spot_angle = 48.0
 script = ExtResource("6_e2xqd")
 lado = -1.0
 
 [node name="FaroDer" type="SpotLight3D" parent="Personaje" unique_id=1842783244]
-light_color = Color(1, 0.92941177, 0.7019608, 1)
-light_energy = 2.5
-spot_angle = 30.0
+light_color = Color(1, 0.97, 0.9, 1)
+light_energy = 5.0
+spot_range = 45.0
+spot_attenuation = 1.25
+spot_angle = 48.0
 script = ExtResource("6_e2xqd")
 
 [node name="Rival1_Fenyr" parent="." unique_id=637875967 groups=["rival"] instance=ExtResource("10_rival_scene")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0, 11)
-velocidad_maxima = 22.0
-aceleracion = 7.0
+velocidad_maxima = 26.0
+aceleracion = 8.8
 
 [node name="Rival2_Italia" parent="." unique_id=806139400 groups=["rival"] instance=ExtResource("11_rival2_scene")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 0, 11)
-velocidad_maxima = 21.0
-aceleracion = 6.5
+velocidad_maxima = 25.2
+aceleracion = 8.2
 
 [node name="HUD" type="CanvasLayer" parent="." unique_id=2081480503]
 script = ExtResource("14_hud")

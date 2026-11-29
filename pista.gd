@@ -359,6 +359,7 @@ func _construir_juego() -> void:
 	_esferas_cohete()
 	_conos()
 	_luces_neon()
+	_luces_medio_pista()
 	_preparar_carrera()
 
 func _semaforo() -> void:
@@ -469,7 +470,7 @@ func _esferas_verdes() -> void:
 		a.body_entered.connect(_on_esfera.bind(a))
 
 func _on_esfera(body: Node3D, a: Area3D) -> void:
-	if not body.is_in_group("jugador") or not a.visible:
+	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
 		return
 	a.visible = false
 	a.set_deferred("monitoring", false)
@@ -478,7 +479,13 @@ func _on_esfera(body: Node3D, a: Area3D) -> void:
 	var eventos = get_tree().get_first_node_in_group("eventos")
 	if eventos and eventos.has_method("_on_evento"):
 		eventos._on_evento(a.global_position)
-	print("[pista] esfera verde: +", mejora_kmh, " km/h de velocidad maxima")
+	print("[pista] esfera verde recogida por: ", body.name, " (+", mejora_kmh, " km/h)")
+	# Reaparición dinámica para mantener la pista viva
+	get_tree().create_timer(8.0).timeout.connect(func():
+		if is_instance_valid(a):
+			a.visible = true
+			a.set_deferred("monitoring", true)
+	)
 
 func _esferas_amarillas() -> void:
 	for k in esferas_nitro_s.size():
@@ -512,18 +519,27 @@ func _esferas_amarillas() -> void:
 		a.body_entered.connect(_on_esfera_nitro.bind(a))
 
 func _on_esfera_nitro(body: Node3D, a: Area3D) -> void:
-	if not body.is_in_group("jugador") or not a.visible:
+	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
 		return
 	a.visible = false
 	a.set_deferred("monitoring", false)
-	var n = body.get_node_or_null("Nitro")
-	if n and n.has_method("recargar_nitro"):
-		n.recargar_nitro(1.0)
-	body.velocity += -body.global_transform.basis.z * 5.5
+	if body.has_method("activar_turbo_esfera"):
+		body.activar_turbo_esfera()
+	else:
+		var n = body.get_node_or_null("Nitro")
+		if n and n.has_method("recargar_nitro"):
+			n.recargar_nitro(1.0)
+		body.velocity += -body.global_transform.basis.z * 5.5
 	var eventos = get_tree().get_first_node_in_group("eventos")
 	if eventos and eventos.has_method("_on_evento"):
 		eventos._on_evento(a.global_position)
-	print("[pista] esfera amarilla: TURBO 100% recargado + impulso")
+	print("[pista] esfera amarilla (turbo) recogida por: ", body.name)
+	# Reaparición dinámica para mantener la pista viva
+	get_tree().create_timer(8.0).timeout.connect(func():
+		if is_instance_valid(a):
+			a.visible = true
+			a.set_deferred("monitoring", true)
+	)
 
 # ------------------------------------------------------------------ esferas de cohete (rojo combate)
 # Se colocan 4 esferas rojas escasas en puntos clave del circuito (cada ~440 m)
@@ -578,7 +594,7 @@ func _esferas_cohete() -> void:
 		a.body_entered.connect(_on_esfera_cohete.bind(a))
 
 func _on_esfera_cohete(body: Node3D, a: Area3D) -> void:
-	if not body.is_in_group("jugador") or not a.visible:
+	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
 		return
 	a.visible = false
 	a.set_deferred("monitoring", false)
@@ -587,7 +603,13 @@ func _on_esfera_cohete(body: Node3D, a: Area3D) -> void:
 	var eventos = get_tree().get_first_node_in_group("eventos")
 	if eventos and eventos.has_method("_on_evento"):
 		eventos._on_evento(a.global_position)
-	print("[pista] esfera roja: cohete recogido")
+	print("[pista] esfera roja (cohete) recogida por: ", body.name)
+	# Reaparición dinámica para mantener la pista viva
+	get_tree().create_timer(10.0).timeout.connect(func():
+		if is_instance_valid(a):
+			a.visible = true
+			a.set_deferred("monitoring", true)
+	)
 
 func _conos() -> void:
 	# Tramo de conos sencillos despues de la meta (Beat 4 del Taller 5)
@@ -616,28 +638,91 @@ func _conos() -> void:
 		cuerpo.position = pos_en(s) + der_en(s) * float(par[1]) + Vector3(0, 0.35, 0)
 
 func _luces_neon() -> void:
-	var n := 8
-	var mat := _material_brillo(C_BORDE, 2.0)
-	for k in n:
-		var s := largo * float(k) / float(n) + 40.0
+	# Farolas de iluminación urbana y autopista con focos reales hacia la calzada
+	var paso_luz := 48.0 # cada ~48m una farola con luz real potente
+	var total_farolas := int(floor(largo / paso_luz))
+	var mat_poste := StandardMaterial3D.new()
+	mat_poste.albedo_color = Color(0.16, 0.20, 0.24)
+	var mat_faro_neon := _material_brillo(C_BORDE, 3.5)
+	var mat_faro_dorado := _material_brillo(Color(1.0, 0.82, 0.35), 3.5)
+
+	for k in range(total_farolas):
+		var s := float(k) * paso_luz + 18.0
 		var lado := 1.0 if k % 2 == 0 else -1.0
-		var base := pos_en(s) + der_en(s) * (ancho * 0.5 + 2.2) * lado
+		var p_pos := pos_en(s)
+		var der := der_en(s)
+		var base := p_pos + der * ((ancho * 0.5 + 1.8) * lado)
+
+		# Poste vertical estilizado
 		var poste := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.3, 4.0, 0.3)
-		bm.material = mat
+		bm.size = Vector3(0.35, 6.2, 0.35)
+		bm.material = mat_poste
 		poste.mesh = bm
 		add_child(poste)
-		poste.position = base + Vector3(0, 2.0, 0)
-		var luz := LuzParpadeante.new()
-		luz.light_color = C_BORDE
-		luz.omni_range = 18.0
-		luz.omni_attenuation = 2.0
-		luz.energia_base = 3.0
-		luz.amplitud = 0.25
-		luz.semilla = 7 + k
+		poste.position = base + Vector3(0, 3.1, 0)
+
+		# Brazo horizontal que se proyecta hacia el centro de la calzada
+		var brazo := MeshInstance3D.new()
+		var b_mesh := BoxMesh.new()
+		b_mesh.size = Vector3(3.2, 0.25, 0.35)
+		b_mesh.material = mat_poste
+		brazo.mesh = b_mesh
+		add_child(brazo)
+		brazo.position = base + Vector3(0, 6.1, 0) - der * (1.5 * lado)
+
+		# Cabezal luminario emisivo
+		var cabezal := MeshInstance3D.new()
+		var c_mesh := BoxMesh.new()
+		c_mesh.size = Vector3(1.2, 0.18, 0.45)
+		c_mesh.material = mat_faro_neon if k % 2 == 0 else mat_faro_dorado
+		cabezal.mesh = c_mesh
+		add_child(cabezal)
+		var pos_cabezal := base + Vector3(0, 6.0, 0) - der * (2.8 * lado)
+		cabezal.position = pos_cabezal
+
+		# Luz real potente dirigida a la calzada
+		var luz := OmniLight3D.new()
+		luz.light_color = Color(0.85, 0.95, 1.0) if k % 2 == 0 else Color(1.0, 0.88, 0.65)
+		luz.omni_range = 24.0
+		luz.omni_attenuation = 1.35
+		luz.light_energy = 3.6
 		add_child(luz)
-		luz.position = base + Vector3(0, 4.3, 0)
+		luz.position = pos_cabezal + Vector3(0, -0.4, 0)
+
+func _luces_medio_pista() -> void:
+	# Tachas reflectivas LED y luces de carril en el centro de la pista
+	var paso_tacha := 16.0 # cada 16m una tacha LED sobre la línea divisoria central
+	var total_tachas := int(floor(largo / paso_tacha))
+	
+	var mat_tacha_cian := _material_brillo(Color(0.0, 0.92, 1.0), 4.5)
+	var mat_tacha_ambar := _material_brillo(Color(1.0, 0.72, 0.1), 4.5)
+	
+	var malla_tacha := BoxMesh.new()
+	malla_tacha.size = Vector3(0.28, 0.08, 0.45)
+
+	# Cada 4 tachas (~64m), añadir una luz omni rasante tenue que tiñe el asfalto en el centro
+	for k in range(total_tachas):
+		var s := float(k) * paso_tacha + 5.0
+		var p_pos := pos_en(s)
+		var ade := adelante_en(s)
+		
+		var tacha := MeshInstance3D.new()
+		tacha.mesh = malla_tacha
+		tacha.material_override = mat_tacha_cian if k % 2 == 0 else mat_tacha_ambar
+		add_child(tacha)
+		tacha.position = p_pos + Vector3(0, 0.05, 0)
+		tacha.rotation.y = _yaw(ade)
+
+		# Luz de carril en el asfalto central cada ~64m
+		if k % 4 == 0:
+			var luz_carril := OmniLight3D.new()
+			luz_carril.light_color = Color(0.0, 0.9, 1.0) if k % 8 == 0 else Color(1.0, 0.7, 0.2)
+			luz_carril.omni_range = 8.5
+			luz_carril.omni_attenuation = 1.8
+			luz_carril.light_energy = 1.4
+			add_child(luz_carril)
+			luz_carril.position = p_pos + Vector3(0, 0.35, 0)
 
 # Coloca la ruta de los rivales sobre la pista y congela la grilla hasta que el semaforo se ponga en verde
 func _preparar_carrera() -> void:

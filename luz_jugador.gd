@@ -2,22 +2,27 @@ class_name LuzJugador
 extends SpotLight3D
 
 # Tarea C - La luz que acompaña al jugador (CustomVeloz).
-# Los faros del carro: dos SpotLight3D hacia adelante, 8 m de alcance.
+# Los faros del carro: dos SpotLight3D potentes hacia adelante, 45 m de alcance.
 # Cada faro es una instancia de este script; "lado" dice cuál es (-1 izquierdo, +1 derecho).
 
-@export var rango := 8.0 # m: hasta dónde alumbra
+@export var rango := 45.0 # m: hasta dónde alumbra con potencia
 @export var altura := 0.65 # m sobre los pies del jugador
 @export var lado := 1.0 # -1 = faro izquierdo, +1 = faro derecho
-@export var separacion := 0.7 # m del centro del carro a cada faro
-@export var adelante := 2.0 # m por delante del centro (así la luz sale fuera del cuerpo)
-@export var inclinacion := 6.0 # grados hacia el piso (0 = horizontal)
+@export var separacion := 0.75 # m del centro del carro a cada faro
+@export var adelante := 2.05 # m por delante del centro (así la luz sale fuera del cuerpo)
+@export var inclinacion := 3.8 # grados hacia el piso (ilumina el asfalto a media y larga distancia)
 @export var probar_funciones := true # imprime las pruebas numéricas al empezar (solo el faro izquierdo)
 
 func _ready() -> void:
 	position = Vector3(lado * separacion, altura, -adelante)
 	rotation_degrees = Vector3(-inclinacion, 0.0, 0.0)
 	spot_range = rango
-	spot_attenuation = 2.0 # la que se parece a 1/d²
+	spot_angle = 48.0
+	spot_attenuation = 1.25 # atenuación suave y progresiva para iluminar bien la pista
+	light_energy = 5.0 # potencia y nitidez de faros LED de competición
+	light_color = Color(1.0, 0.97, 0.90) # blanco cálido brillante de xenón
+	if probar_funciones and lado < 0.0:
+		print("[luz_jugador] faros mejorados: rango=", rango, "m energia=", light_energy)
 	if probar_funciones and lado < 0.0:
 		print("[luz_jugador] atenuacion 1, 2, 4 m: ", atenuacion(1.0), " ", atenuacion(2.0), " ", atenuacion(4.0))
 		# Nivel 3: pruebas de Blinn-Phong con los numeros de la guia (n = arriba, l = (0,1,1))
