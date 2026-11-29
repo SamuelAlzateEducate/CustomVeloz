@@ -4,10 +4,10 @@ extends Camera3D
 # distancia = desfase del Documento de concepto (0, 3, 7), medido en el marco del carro.
 
 @export var objetivo: Node3D
-@export var distancia := Vector3(0, 3, 7) # desfase tercera persona de CustomVeloz (Taller 4)
+@export var distancia := Vector3(0.0, 2.45, 5.75) # desfase tercera persona más inmersivo y cercano
 @export var suavizado := 10.0 # que tan rapido alcanza su sitio (mas alto = mas pegada)
 @export var suavizado_giro := 4.0 # que tan rapido se acomoda detras del carro al girar
-@export var altura_mirada := 1.0 # m sobre el carro hacia donde mira
+@export var altura_mirada := 0.85 # m sobre el carro hacia donde mira
 @export var usar_limites := false # limites del nivel (Nivel 3): apagados en el circuito
 @export var limite_min := Vector2(-14, -14) # x y z minimas del foco
 @export var limite_max := Vector2(14, 14) # x y z maximas del foco

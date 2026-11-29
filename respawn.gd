@@ -100,6 +100,8 @@ func _frenar_jugador(body: Node3D) -> void:
 	body.set("giro_angular_actual", 0.0)
 	body.set("esta_derrapando", false)
 	body.set("intensidad_derrape", 0.0)
+	body.set("agarre_trasero", 1.0)
+	body.set("freno_mano_activo", false)
 	body.set("comp_lateral_actual", 0.0)
 	if body.has_method("detener_sonido_derrape"):
 		body.detener_sonido_derrape()

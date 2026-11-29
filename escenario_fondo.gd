@@ -40,6 +40,7 @@ func _ready() -> void:
 
 func _construir_elementos_pista() -> void:
 	if _pista and "centro" in _pista and _pista.centro.size() > 0:
+		_construir_macro_pavimento_urbano()
 		_construir_plataforma_urbana()
 		_construir_pilares()
 		_construir_portico_meta()
@@ -82,6 +83,23 @@ static func _agregar_triangulo_plano(v: PackedVector3Array, nr: PackedVector3Arr
 static func _agregar_quad_plano(v: PackedVector3Array, nr: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	_agregar_triangulo_plano(v, nr, a, b, c)
 	_agregar_triangulo_plano(v, nr, a, c, d)
+
+static func _agregar_caja_fundacion(v: PackedVector3Array, nr: PackedVector3Array, centro: Vector3, radio_xz: float, y_arriba: float, y_abajo: float) -> void:
+	var c1 := Vector3(centro.x - radio_xz, y_abajo, centro.z - radio_xz)
+	var c2 := Vector3(centro.x + radio_xz, y_abajo, centro.z - radio_xz)
+	var c3 := Vector3(centro.x + radio_xz, y_abajo, centro.z + radio_xz)
+	var c4 := Vector3(centro.x - radio_xz, y_abajo, centro.z + radio_xz)
+
+	var t1 := Vector3(c1.x, y_arriba, c1.z)
+	var t2 := Vector3(c2.x, y_arriba, c2.z)
+	var t3 := Vector3(c3.x, y_arriba, c3.z)
+	var t4 := Vector3(c4.x, y_arriba, c4.z)
+
+	_agregar_quad_plano(v, nr, t1, t2, t3, t4)
+	_agregar_quad_plano(v, nr, c1, c2, t2, t1)
+	_agregar_quad_plano(v, nr, c2, c3, t3, t2)
+	_agregar_quad_plano(v, nr, c3, c4, t4, t3)
+	_agregar_quad_plano(v, nr, c4, c1, t1, t4)
 
 # ------------------------------------------------------------------ 1. Terreno Base Facetado
 func _construir_terreno_base() -> void:
@@ -345,6 +363,38 @@ func _construir_portico_meta() -> void:
 	add_child(_crear_malla(v_m, n_m, mat_metal))
 	add_child(_crear_malla(v_n, n_n, mat_neon))
 
+# ------------------------------------------------------------------ 4.5. Macro Pavimento Urbano Continuo
+func _construir_macro_pavimento_urbano() -> void:
+	var mat_pav := StandardMaterial3D.new()
+	mat_pav.albedo_color = Color(0.10, 0.12, 0.15)
+	mat_pav.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	mat_pav.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	mat_pav.roughness = 0.94
+	mat_pav.cull_mode = BaseMaterial3D.CULL_BACK
+
+	var v_pav := PackedVector3Array()
+	var n_pav := PackedVector3Array()
+
+	# Cubre ampliamente el valle metropolitano asegurando que no haya vacíos
+	var min_x := -100.0
+	var max_x := 390.0
+	var min_z := -320.0
+	var max_z := 380.0
+	var paso := 35.0
+	var nx := int(ceil((max_x - min_x) / paso))
+	var nz := int(ceil((max_z - min_z) / paso))
+
+	for ix in range(nx):
+		for iz in range(nz):
+			var x0 := min_x + float(ix) * paso
+			var x1 := min_x + float(ix + 1) * paso
+			var z0 := min_z + float(iz) * paso
+			var z1 := min_z + float(iz + 1) * paso
+			_agregar_quad_plano(v_pav, n_pav, Vector3(x0, -0.05, z0), Vector3(x1, -0.05, z0), Vector3(x1, -0.05, z1), Vector3(x0, -0.05, z1))
+
+	if v_pav.size() > 0:
+		add_child(_crear_malla(v_pav, n_pav, mat_pav))
+
 # ------------------------------------------------------------------ 5. Plataforma Urbana (Veredas Continuas / Sin Vacío)
 func _construir_plataforma_urbana() -> void:
 	var m: int = _pista.centro.size()
@@ -369,7 +419,7 @@ func _construir_plataforma_urbana() -> void:
 	var n_bord := PackedVector3Array()
 
 	var mitad_asfalto: float = _pista.ancho * 0.5
-	var ancho_acera: float = 35.0 # 35 metros de plataforma urbana continua a cada lado
+	var ancho_acera: float = 85.0 # 85 metros de plataforma urbana continua a cada lado
 	var alto_bordillo: float = 0.15 # 15cm sobre el asfalto
 
 	for i in range(m):
@@ -522,6 +572,8 @@ func _construir_lowcity() -> void:
 	var tr_d: Array[Transform3D] = []
 	var tr_b: Array[Transform3D] = []
 	var tr_a: Array[Transform3D] = []
+	var v_podios := PackedVector3Array()
+	var n_podios := PackedVector3Array()
 
 	for i in range(n_pasos):
 		var s := float(i) * paso_edif
@@ -542,7 +594,7 @@ func _construir_lowcity() -> void:
 			var r1: float = fposmod(sin(seed_val * 12.9898) * 43758.5453, 1.0)
 			var r2: float = fposmod(sin((seed_val + 3.1) * 78.233) * 21345.1234, 1.0)
 
-			var dist: float = 22.0 + r1 * 5.0 # Situados con holgura sobre la acera (35m), sin invadir la calzada
+			var dist: float = 22.0 + r1 * 5.0 # Situados con holgura sobre la acera (85m), sin invadir la calzada
 			var pos_ed: Vector3 = p + der * (dist * lado)
 			pos_ed.y = p.y + 0.15 # Apoyado exactamente en el suelo de la vereda (0 flotando)
 
@@ -560,6 +612,7 @@ func _construir_lowcity() -> void:
 			var basis_e := Basis.looking_at(-hacia_p, Vector3.UP)
 			basis_e = basis_e.scaled(Vector3(escala_xz, escala_y, escala_xz))
 			var t := Transform3D(basis_e, pos_ed)
+			_agregar_caja_fundacion(v_podios, n_podios, pos_ed, 11.0 * escala_xz, pos_ed.y + 0.05, altura_suelo_base - 1.5)
 
 			var tipo := int(seed_val) % 4
 			match tipo:
@@ -620,6 +673,10 @@ func _construir_lowcity() -> void:
 	if mesh_c or mesh_d:
 		for i in range(n_c):
 			var s := float(i) * paso_c + 6.0
+			var diff_m: float = absf(fposmod(s - s_meta + largo_pista * 0.5, largo_pista) - largo_pista * 0.5)
+			if diff_m < 35.0:
+				continue # Despejar recta de meta
+
 			var p: Vector3 = _pista.pos_en(s)
 			var der: Vector3 = _pista.der_en(s)
 			var lado: float = 1.0 if (i % 2 == 0) else -1.0
@@ -627,7 +684,7 @@ func _construir_lowcity() -> void:
 
 			var dist: float = 46.0 + r * 30.0 # Dense skyline depth (46m to 76m)
 			var pos_c: Vector3 = p + der * (dist * lado)
-			pos_c.y = altura_suelo_base
+			pos_c.y = p.y + 0.15 # Apoyado exactamente en el pavimento
 
 			# Garantizar que ninguna torre de fondo quede cerca de ninguna parte del circuito
 			if _distancia_a_pista_2d(Vector2(pos_c.x, pos_c.z)) < 26.0:
@@ -640,6 +697,7 @@ func _construir_lowcity() -> void:
 			var basis_c := Basis(Vector3.UP, rot_y)
 			basis_c = basis_c.scaled(Vector3(escala_xz, escala_y, escala_xz))
 			transforms_skyline.append(Transform3D(basis_c, pos_c))
+			_agregar_caja_fundacion(v_podios, n_podios, pos_c, 14.0 * escala_xz, pos_c.y + 0.05, altura_suelo_base - 1.5)
 
 		if transforms_skyline.size() > 0:
 			var mm_sky := MultiMesh.new()
@@ -672,7 +730,7 @@ func _construir_lowcity() -> void:
 			var der: Vector3 = _pista.der_en(s)
 			var lado: float = 1.0 if (g % 2 == 0) else -1.0
 			var pos_g: Vector3 = p + der * ((48.0 + float(g) * 6.0) * lado)
-			pos_g.y = altura_suelo_base
+			pos_g.y = p.y + 0.15
 
 			var rot_y := float(g) * 1.6 + 0.5
 			var basis_g := Basis(Vector3.UP, rot_y).scaled(Vector3(1.3, 1.45, 1.3))
@@ -682,6 +740,14 @@ func _construir_lowcity() -> void:
 		mmi_grua.name = "GruasTorre_MultiMesh"
 		mmi_grua.multimesh = mm_grua
 		add_child(mmi_grua)
+
+	if v_podios.size() > 0:
+		var mat_podio := StandardMaterial3D.new()
+		mat_podio.albedo_color = Color(0.12, 0.14, 0.17)
+		mat_podio.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		mat_podio.roughness = 0.95
+		mat_podio.cull_mode = BaseMaterial3D.CULL_BACK
+		add_child(_crear_malla(v_podios, n_podios, mat_podio))
 
 	# 6. LETREROS NEON CUSTOMVELOZ (Cian y Rosa)
 	_crear_letrero_neon(s_meta + 25.0, -17.5, 7.8, C_NEON_AZUL)

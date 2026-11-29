@@ -106,10 +106,22 @@ func _configurar() -> void:
 		if not _jugador2.is_in_group("jugador"):
 			_jugador2.add_to_group("jugador")
 		
+		# Faros potentes para Jugador 2
+		var luz_script: Script = load("res://luz_jugador.gd") as Script
+		for lado_faro in [-1.0, 1.0]:
+			var faro := SpotLight3D.new()
+			faro.name = "FaroIzq2" if lado_faro < 0.0 else "FaroDer2"
+			if luz_script:
+				faro.set_script(luz_script)
+			faro.set("lado", lado_faro)
+			_jugador2.add_child(faro)
+		
 		# Congelar si la carrera está en cuenta regresiva
-		var pista: Node = root_scene.get_node_or_null("Pista")
-		if pista and pista.get("en_cuenta") == true:
-			_jugador2.set_physics_process(false)
+		var pista_ref: Node = root_scene.get_node_or_null("Pista")
+		if pista_ref:
+			var en_cuenta_val: Variant = pista_ref.get("en_cuenta")
+			if en_cuenta_val == true:
+				_jugador2.set_physics_process(false)
 
 	# --- 4. Encontrar la cámara original ---
 	var cam_original: Camera3D = root_scene.get_node_or_null("Camera3D") as Camera3D
@@ -384,7 +396,7 @@ func _actualizar_hud_p2() -> void:
 
 	# Nitro P2
 	if _jugador2.has_node("Nitro"):
-		var n = _jugador2.get_node("Nitro")
+		var n: Node = _jugador2.get_node("Nitro")
 		if _pb2_nitro:
 			_pb2_nitro.value = n.carga * 100.0
 		if _l2_nitro:
@@ -400,8 +412,17 @@ func _actualizar_hud_p2() -> void:
 
 	# Cohetes P2
 	if _l2_cohete:
-		var cohetes: int = _jugador2.get("cohetes_cargados") if "cohetes_cargados" in _jugador2 else 0
+		var cohetes_val: Variant = _jugador2.get("cohetes_cargados") if "cohetes_cargados" in _jugador2 else 0
+		var cohetes: int = int(cohetes_val)
 		if cohetes > 0:
 			_l2_cohete.text = "MISIL [NUM 2 / B] x%d" % cohetes
 		else:
 			_l2_cohete.text = ""
+	# Vueltas P2
+	var partida: Node = get_tree().get_first_node_in_group("partida")
+	if _l2_vuelta and partida:
+		var vp2_val: Variant = partida.get("vueltas_p2") if "vueltas_p2" in partida else 0
+		var vp2: int = int(vp2_val)
+		var vmax_val: Variant = partida.get("metas") if "metas" in partida else 3
+		var vmax: int = int(vmax_val)
+		_l2_vuelta.text = "J2: VUELTA %d / %d" % [mini(vp2 + 1, vmax), vmax]

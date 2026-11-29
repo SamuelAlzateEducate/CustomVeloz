@@ -29,8 +29,8 @@ const COHETE_SCN := preload("res://proyectil_cohete.tscn")
 @export var suavizado_inercia_giro: float = 10.0 # Factor de inercia y fluidez en la rotación del carro
 @export var max_angulo_ruedas: float = 0.50 # ~28° ángulo máximo de dirección de ruedas
 @export var agarre_lateral: float = 9.0 # Factor de agarre lateral en conducción normal (firme y preciso)
-@export var agarre_derrape: float = 2.2 # Fricción lateral en derrape (permite deslizarse de lado con espacio)
-@export var max_angulo_derrape_deg: float = 36.0 # Ángulo máximo de derrape para evitar trompos incontrolables
+@export var agarre_derrape: float = 1.4 # Agarre lateral (1/s) del eje trasero con las ruedas bloqueadas por el freno de mano (más bajo = cola más suelta)
+@export var max_angulo_derrape_deg: float = 45.0 # Ángulo máximo de derrape antes de amortiguar el giro (evita trompos incontrolables)
 @export var velocidad_min_derrape: float = 2.0 # Rapidez mínima (~7 km/h) para derrape o freno de mano
 @export var impulso_salida_derrape: float = 1.08 # Impulso de tracción al soltar el derrape acelerando
 @export var suavizado_suspension: float = 8.5 # Factor de interpolación (lerpf) de la suspensión
@@ -38,6 +38,21 @@ const COHETE_SCN := preload("res://proyectil_cohete.tscn")
 @export var gravedad_en_aire: float = 2.5 # Multiplicador de gravedad cuando está en el aire (más alto = cae más rápido)
 @export var pegado_al_suelo: float = 3.0 # Metros que "chupa" al suelo en bajadas y baches (floor_snap_length)
 @export var suavizado_volante: float = 12.0 # Mantenido por retrocompatibilidad
+
+# ---- Derrape realista: modelo de neumáticos + geometría medida del carro (rally.glb) ----
+@export_group("Derrape Realista")
+@export var tiempo_recuperacion_agarre: float = 0.75 # s que tarda el eje trasero en recuperar el agarre al soltar espacio (más alto = derrape más largo)
+@export var friccion_derrape: float = 1.0 # μ de los neumáticos al deslizar: pérdida de velocidad = μ·g·sen(ángulo). 0.8 = suelo suelto, 1.0 = asfalto
+@export var freno_mano_recta: float = 7.5 # m/s² de frenada con el freno de mano SIN girar (ruedas traseras bloqueadas)
+@export var ganancia_giro_derrape: float = 1.5 # Cuánto más rota el carro con el eje trasero suelto (sobreviraje)
+@export var inercia_giro_derrape: float = 4.5 # Inercia de giro en derrape (más bajo = el carro sigue rotando más tiempo)
+@export var impulso_giro_entrada: float = 1.1 # rad/s de "latigazo" al meter el freno de mano girando
+@export var autoalineo_trasero: float = 0.6 # Fuerza con la que el eje trasero devuelve la cola a la trayectoria
+@export var traccion_en_derrape: float = 0.5 # Fracción de la aceleración que llega al piso mientras se desliza
+@export var rozamiento_en_derrape: float = 5.0 # s que tardaría en perder toda la rapidez soltando el acelerador en derrape
+@export var exageracion_visual_derrape: float = 0.3 # Cuánto más se ve girada la carrocería (solo visual) respecto al ángulo real
+@export var reparto_peso_delantero: float = 0.52 # 0.52 = 52% del peso sobre el eje delantero
+@export var altura_cg: float = 0.52 # m, altura del centro de gravedad (transferencia de peso al frenar)
 
 @export_group("Sonido de Derrape")
 @export var ruta_sonido_derrape: String = "res://Sonidos_Carros/CarroRally_Personaje/Derrape_Rally.mp3"
@@ -97,12 +112,21 @@ var impulso_rebase: float = 0.0
 var multiplicador_rebufo: float = 1.0
 var _snd_rebufo: AudioStreamPlayer = null
 
+# ---- Estado del derrape realista ----
+var freno_mano_activo: bool = false   # true mientras se mantiene espacio (con velocidad suficiente)
+var agarre_trasero: float = 1.0       # 1 = agarre total · ~0.15 = neumáticos traseros bloqueados (freno de mano)
+var angulo_deslizamiento: float = 0.0 # rad: diferencia entre hacia dónde apunta el carro y hacia dónde se mueve (+ = se mueve a su derecha)
+var yaw_visual_actual: float = 0.0    # rad: giro extra de la carrocería (solo visual) en derrape
+var derrape_t: float = 0.0            # s que lleva el derrape actual
+var distancia_ejes: float = 2.56      # m entre eje delantero y trasero (se mide del modelo 3D en _ready)
+var ancho_via: float = 1.55           # m entre ruedas izquierda y derecha (se mide del modelo 3D en _ready)
+var _derrape_prev_tecla: bool = false
+var _slip_max_derrape: float = 0.0
+
 func _ready():
 	floor_snap_length = pegado_al_suelo
-	# Capa 1 (pista, muros y carros) + Capa 8 (rivales).
-	# Nota: Los conos están en capa 2 y se detectan por Area3D dinámica,
-	# evitando que move_and_slide frene el auto bruscamente o altere el motor.
-	collision_mask = 1 | 8
+	# Capa 1 (pista, muros y carros) + Capa 2 (conos) + Capa 8 (rivales)
+	collision_mask = 1 | 2 | 8
 	floor_constant_speed = true # misma rapidez en subida y bajada
 	if camara == null:
 		camara = get_viewport().get_camera_3d()
@@ -111,8 +135,28 @@ func _ready():
 	_inicializar_sonido_derrape()
 	_inicializar_sonido_rebufo()
 	
+	_calcular_geometria_carro()
+	
 	if prueba != "Ninguna":
 		_aplicar_prueba(1)
+
+## Mide el carro real (rally.glb) con la posición de sus 4 ruedas, en el espacio local del Personaje.
+## Con esto el derrape se adapta al modelo: distancia entre ejes y vía salen del modelo 3D, no de números inventados.
+func _calcular_geometria_carro() -> void:
+	if not (rueda_del_izq and rueda_del_der and rueda_tras_izq and rueda_tras_der):
+		return
+	var inv := global_transform.affine_inverse()
+	var d_izq: Vector3 = inv * rueda_del_izq.global_position
+	var d_der: Vector3 = inv * rueda_del_der.global_position
+	var t_izq: Vector3 = inv * rueda_tras_izq.global_position
+	var t_der: Vector3 = inv * rueda_tras_der.global_position
+	var medida_ejes := absf((t_izq.z + t_der.z) * 0.5 - (d_izq.z + d_der.z) * 0.5)
+	var medida_via := (absf(d_izq.x - d_der.x) + absf(t_izq.x - t_der.x)) * 0.5
+	if medida_ejes > 0.5:
+		distancia_ejes = medida_ejes
+	if medida_via > 0.5:
+		ancho_via = medida_via
+	print("[personaje] geometría medida del modelo: distancia entre ejes ", snappedf(distancia_ejes, 0.01), " m · vía ", snappedf(ancho_via, 0.01), " m")
 
 func _inicializar_sonido_derrape() -> void:
 	sonido_derrape = AudioStreamPlayer.new()
@@ -234,17 +278,45 @@ func _physics_process(delta):
 	var speed_max: float = (speed_correr if corre else speed_caminar) * multiplicador * multiplicador_rebufo
 	
 	# Control de estado de derrape activo (Mecánica de rally arcade / Freno de mano)
-	var puede_derrapar := absf(rapidez_actual) >= velocidad_min_derrape and is_on_floor()
+	var puede_derrapar := rapidez_actual >= velocidad_min_derrape and is_on_floor()
+	var _freno_mano_nuevo := tecla_derrape and not _derrape_prev_tecla
+	_derrape_prev_tecla = tecla_derrape
 	var derrape_previo := esta_derrapando
 	# Se activa derrape / freno de mano si se pulsa espacio y hay velocidad suficiente (en recta o en curva)
 	if tecla_derrape and puede_derrapar:
-		esta_derrapando = true
+		freno_mano_activo = true
 	elif not tecla_derrape:
-		esta_derrapando = false
+		freno_mano_activo = false
+	
+	# ---- DERRAPE REALISTA ----
+	# Geometría del carro (medida del modelo): reparto de pesos entre ejes y radio de giro² (por unidad de masa)
+	var dist_cg_tras := distancia_ejes * reparto_peso_delantero # b: del centro de gravedad al eje trasero
+	var dist_cg_del := distancia_ejes - dist_cg_tras            # a: del centro de gravedad al eje delantero
+	var peso_del := dist_cg_tras / distancia_ejes               # fracción del peso sobre el eje delantero
+	var _peso_tras := 1.0 - peso_del
+	var _inercia_yaw := maxf(dist_cg_del * dist_cg_tras, 0.5)
+	
+	# Agarre del eje trasero: el freno de mano bloquea las ruedas traseras (cae rápido) y al soltar
+	# se recupera de forma PROGRESIVA (así el derrape no se corta de golpe al soltar espacio)
+	var agarre_min := clampf(agarre_derrape / maxf(agarre_lateral, 0.01), 0.02, 1.0)
+	if freno_mano_activo:
+		agarre_trasero = move_toward(agarre_trasero, agarre_min, 14.0 * delta)
+	else:
+		var tasa_recuperacion := (1.0 / maxf(tiempo_recuperacion_agarre, 0.05)) * (1.0 + 2.0 * (1.0 - clampf(rapidez_actual / 8.0, 0.0, 1.0)))
+		agarre_trasero = move_toward(agarre_trasero, 1.0, tasa_recuperacion * delta)
+	# 0 = conducción normal · 1 = derrape completo (todo se mezcla con este valor, sin saltos bruscos)
+	var derrape_f := clampf((1.0 - agarre_trasero) / maxf(1.0 - agarre_min, 0.01), 0.0, 1.0)
+	# "Derrapando" = el eje trasero sigue suelto (aunque ya se haya soltado la tecla)
+	esta_derrapando = freno_mano_activo or derrape_f > 0.12
 	
 	# Salida del derrape con empuje de tracción si el jugador sigue acelerando
-	if derrape_previo and not esta_derrapando and acelerar and absf(rapidez_actual) > 8.0:
+	if derrape_previo and not esta_derrapando and acelerar and rapidez_actual > 8.0 and _slip_max_derrape > deg_to_rad(10.0) and derrape_t > 0.5:
 		rapidez_actual = minf(rapidez_actual * impulso_salida_derrape, speed_max)
+	if derrape_previo and not esta_derrapando:
+		derrape_t = 0.0
+		_slip_max_derrape = 0.0
+	if esta_derrapando:
+		derrape_t += delta
 	
 	# 1. INTERPOLACIÓN ASIMÉTRICA DEL VOLANTE (Entrada progresiva y retorno ágil para teclado)
 	var tasa_volante := suavizado_volante_entrada
@@ -260,26 +332,29 @@ func _physics_process(delta):
 	# A alta velocidad (90-120 km/h) modera la sensibilidad para evitar derrapes bruscos o choques en teclado.
 	# Si se está derrapando activamente, se libera para permitir contravolantear y controlar la cruzada.
 	var factor_alta_vel := 1.0
-	if not esta_derrapando:
+	if derrape_f < 1.0:
 		var t_vel = clampf((absf(rapidez_actual) - 8.0) / maxf(speed_correr - 8.0, 1.0), 0.0, 1.0)
 		factor_alta_vel = lerpf(1.0, factor_atenuacion_alta_vel, t_vel)
+		# En derrape se libera la atenuación (mezcla suave) para poder contravolantear
+		factor_alta_vel = lerpf(factor_alta_vel, 1.0, derrape_f)
 	
 	# 2. INTERPOLACIÓN DEL ÁNGULO DE LAS RUEDAS DELANTERAS (lerpf)
 	# Nota: Se invierte el signo (-volante_curva) porque el modelo 3D hijo está rotado 180° en Y;
 	# así, girar a la derecha apunta las ruedas a la derecha y a la izquierda hacia la izquierda.
 	var angulo_obj = -volante_curva * max_angulo_ruedas * factor_alta_vel
-	# Durante el derrape en curva, añade asistencia de contravolante visual si hay deslizamiento lateral
-	if esta_derrapando and absf(comp_lateral_actual) > 0.8:
-		var contravolante = clampf((comp_lateral_actual / maxf(absf(rapidez_actual), 3.0)) * max_angulo_ruedas * 1.2, -max_angulo_ruedas, max_angulo_ruedas)
-		angulo_obj = clampf(angulo_obj + contravolante * 0.4, -max_angulo_ruedas, max_angulo_ruedas)
+	# Durante el derrape las ruedas delanteras apuntan hacia donde se mueve el eje delantero (contravolante real)
+	if derrape_f > 0.0 and absf(rapidez_actual) > 2.0:
+		var lat_delantero := comp_lateral_actual - dist_cg_del * giro_angular_actual
+		var angulo_fisico := atan2(lat_delantero, maxf(absf(rapidez_actual), 3.0))
+		angulo_obj = clampf(lerpf(angulo_obj, -angulo_fisico, 0.7 * derrape_f), -max_angulo_ruedas, max_angulo_ruedas)
 	angulo_ruedas_actual = lerpf(angulo_ruedas_actual, angulo_obj, clampf(suavizado_volante_retorno * delta, 0.0, 1.0))
 	
 	# 3. ACELERACIÓN, FRENADO Y MARCHA ATRÁS (Con freno de mano funcional en recta y curva)
 	var tasa_acel = (speed_max / maxf(tiempo_arranque, 0.05)) * (1.35 if (en_rebufo or impulso_rebase > 0.0) else 1.0)
-	if tecla_derrape and is_on_floor() and absf(rapidez_actual) > 0.5:
-		# Freno de mano: bloqueo de neumáticos traseros -> frenada brusca con derrape / chillido
-		var tasa_freno_mano = (speed_max / 1.1)
-		rapidez_actual = move_toward(rapidez_actual, 0.0, tasa_freno_mano * delta)
+	if esta_derrapando and is_on_floor():
+		# Freno de mano: ya NO frena en seco. En derrape el carro conserva su impulso y la rapidez la resuelve la sección 6 (momentum + fricción de los neumáticos)
+		pass
+		# (antes aquí se frenaba a speed_max/1.1 por segundo ≈ 2.3 g: por eso el derrape "frenaba mucho")
 	elif acelerar or corre:
 		rapidez_actual = move_toward(rapidez_actual, speed_max, tasa_acel * delta)
 	elif frenar:
@@ -308,17 +383,33 @@ func _physics_process(delta):
 			dir_fwd.y = 0.0
 			dir_fwd = dir_fwd.normalized()
 			var dir_mov = vel_h_norm.normalized()
-			var slip_actual = dir_fwd.signed_angle_to(dir_mov, Vector3.UP)
+			var slip_actual = -dir_fwd.signed_angle_to(dir_mov, Vector3.UP) # + = el carro se mueve hacia su derecha
+			angulo_deslizamiento = slip_actual
 			var sentido_giro = -signf(volante_curva)
 			# Si el volante intenta sobrevirar más allá del límite, amortiguar progresivamente el giro
 			if signf(slip_actual) == sentido_giro:
 				var margen = clampf(1.0 - (absf(slip_actual) / max_slip_rad), 0.0, 1.0)
 				factor_limite_derrape = pow(margen, 0.6)
 	
-	var mult_giro = (1.35 * factor_limite_derrape) if esta_derrapando else 1.0
-	var factor_alta = 1.0 if esta_derrapando else factor_alta_vel
+	var mult_giro = lerpf(1.0, ganancia_giro_derrape * factor_limite_derrape, derrape_f)
+	var factor_alta = factor_alta_vel # ya viene mezclado con el derrape (se libera para poder contravolantear)
 	var giro_objetivo = -volante_curva * velocidad_giro * factor_velocidad_giro * factor_alta * signo_direccion * mult_giro
-	giro_angular_actual = lerpf(giro_angular_actual, giro_objetivo, clampf(suavizado_inercia_giro * delta, 0.0, 1.0))
+	var inercia_giro := lerpf(suavizado_inercia_giro, inercia_giro_derrape, derrape_f)
+	giro_angular_actual = lerpf(giro_angular_actual, giro_objetivo, clampf(inercia_giro * delta, 0.0, 1.0))
+	
+	# Latigazo de entrada: al meter el freno de mano girando, el eje trasero se suelta y el carro rota de golpe hacia la curva
+	if freno_mano_nuevo and puede_derrapar and absf(volante_actual) > 0.15:
+		giro_angular_actual += -signf(volante_actual) * impulso_giro_entrada * clampf(rapidez_actual / 15.0, 0.3, 1.0)
+	
+	# Par de autoalineación del eje trasero (modelo de bicicleta): las ruedas traseras se resisten a deslizar de lado y,
+	# al recuperar agarre, devuelven la cola a la trayectoria. Depende de la distancia entre ejes y del reparto de pesos del modelo.
+	# Al frenar/soltar el acelerador el peso se va adelante y el eje trasero pierde agarre (transferencia de peso).
+	if derrape_f > 0.0:
+		var carga_trasera := clampf(1.0 + minf(_ax_filtrada, 0.0) * altura_cg / (9.81 * distancia_ejes * peso_tras), 0.7, 1.0)
+		var kr := peso_tras * agarre_lateral * agarre_trasero * carga_trasera
+		var v_lat_trasero := comp_lateral_actual + dist_cg_tras * giro_angular_actual # velocidad lateral del eje trasero (+ = a la derecha)
+		var par := (dist_cg_tras / inercia_yaw) * (-kr * v_lat_trasero) * autoalineo_trasero * derrape_f
+		giro_angular_actual += clampf(par, -40.0, 40.0) * delta
 	if absf(rapidez_actual) < 0.05:
 		giro_angular_actual = 0.0
 	rotate_y(giro_angular_actual * delta)
@@ -364,24 +455,62 @@ func _physics_process(delta):
 	var comp_fwd = vel_plano.dot(v_fwd)
 	var comp_lat = vel_plano.dot(v_lat)
 	
+	# DERRAPE REALISTA (momentum): el carro conserva su impulso. La fricción lateral de cada eje GIRA el vector velocidad
+	# hacia donde apunta el carro: el eje delantero conserva el agarre y el trasero lo ha perdido (agarre_trasero).
+	# La velocidad que se pierde es la fricción real al deslizar de lado: μ·g·sen(ángulo de deslizamiento).
+	var recto := absf(volante_actual) < 0.12
 	if esta_derrapando:
-		if absf(volante_actual) < 0.1 and absf(input_x) < 0.1:
-			# Derrape en recta (freno de mano): las ruedas bloquean, deslizamiento frontal sin trompo
-			comp_lat = lerpf(comp_lat, 0.0, clampf(agarre_lateral * delta, 0.0, 1.0))
-			comp_fwd = move_toward(comp_fwd, rapidez_actual, (speed_max / 1.1) * delta)
+		var v_mag_antes := Vector2(comp_fwd, comp_lat).length()
+		var k_lateral := peso_del * agarre_lateral + peso_tras * agarre_lateral * agarre_trasero
+		comp_lat = lerpf(comp_lat, 0.0, 1.0 - exp(-k_lateral * delta))
+		# La fricción lateral gira la velocidad (no la destruye): se conserva el módulo y la pérdida se aplica explícita
+		var v_mag_desp := Vector2(comp_fwd, comp_lat).length()
+		if v_mag_desp > 0.01:
+			comp_fwd *= v_mag_antes / v_mag_desp
+			comp_lat *= v_mag_antes / v_mag_desp
+		var perdida: float = friccion_derrape * 9.81 * (absf(comp_lat) / maxf(v_mag_antes, 1.0)) * delta
+		var v_mag := Vector2(comp_fwd, comp_lat).length()
+		if v_mag > 0.1:
+			comp_fwd *= maxf(v_mag - perdida, 0.0) / v_mag
+			comp_lat *= maxf(v_mag - perdida, 0.0) / v_mag
+	
+	if esta_derrapando:
+		if freno_mano_activo and recto:
+			# Freno de mano sin girar: ruedas traseras bloqueadas, frena de forma moderada (freno_mano_recta) y sin trompo
+			# (la fricción lateral de este caso ya se aplicó arriba: así, si queda deslizamiento previo, no se corta de golpe)
+			comp_fwd = move_toward(comp_fwd, 0.0, freno_mano_recta * delta)
 		else:
-			# Derrape en curva: fricción lateral controlada con deslizamiento hacia afuera
-			comp_lat = lerpf(comp_lat, 0.0, clampf(agarre_derrape * delta, 0.0, 1.0))
-			var slide_target = -signf(volante_curva) * minf(absf(rapidez_actual) * 0.38, 8.5)
-			comp_lat = lerpf(comp_lat, slide_target, clampf(3.2 * delta, 0.0, 1.0))
-			comp_fwd = lerpf(comp_fwd, rapidez_actual * 0.93, clampf(4.5 * delta, 0.0, 1.0))
+			# Derrape con impulso: el deslizamiento sale del ángulo real entre el carro y su trayectoria, ya no se "fabrica" con un número fijo
+			# Longitudinal: el acelerador empuja con tracción reducida (el carro desliza); soltarlo casi no frena (rozamiento_en_derrape)
+			if acelerar or corre:
+				comp_fwd = move_toward(comp_fwd, speed_max, tasa_acel * lerpf(1.0, traccion_en_derrape, derrape_f) * delta)
+			elif frenar:
+				comp_fwd = move_toward(comp_fwd, 0.0, (speed_max / 0.75) * delta)
+			else:
+				comp_fwd = move_toward(comp_fwd, 0.0, (speed_max / lerpf(3.5, maxf(rozamiento_en_derrape, 3.5), derrape_f)) * delta)
 	else:
 		# Conducción normal con agarre total
 		comp_lat = lerpf(comp_lat, 0.0, clampf(agarre_lateral * delta, 0.0, 1.0))
 		comp_fwd = lerpf(comp_fwd, rapidez_actual, clampf(agarre_lateral * delta, 0.0, 1.0))
 	
+	if esta_derrapando:
+		# El módulo de la velocidad nunca supera la rapidez máxima y la rapidez "recordada" sigue al impulso real
+		var v_final := Vector2(comp_fwd, comp_lat).length()
+		if v_final > speed_max and v_final > 0.01:
+			comp_fwd *= speed_max / v_final
+			comp_lat *= speed_max / v_final
+		rapidez_actual = comp_fwd
+	# Aceleración longitudinal filtrada (para la transferencia de peso al frenar)
+	_ax_filtrada = lerpf(_ax_filtrada, clampf((comp_fwd - _comp_fwd_prev) / maxf(delta, 0.0001), -15.0, 15.0), clampf(10.0 * delta, 0.0, 1.0))
+	_comp_fwd_prev = comp_fwd
 	comp_lateral_actual = comp_lat
-	intensidad_derrape = 0.9 if (esta_derrapando and absf(volante_actual) < 0.1 and absf(rapidez_actual) > 2.0) else clampf(absf(comp_lat) / maxf(absf(comp_fwd) * 0.4, 2.5), 0.0, 1.0)
+	var slip_real := absf(atan2(comp_lat, maxf(absf(comp_fwd), 0.1)))
+	if esta_derrapando:
+		_slip_max_derrape = maxf(_slip_max_derrape, slip_real)
+	# Intensidad (0-1) = ángulo de deslizamiento real; con el freno de mano recto las ruedas bloqueadas chillan aunque no haya ángulo
+	intensidad_derrape = clampf(slip_real / deg_to_rad(22.0), 0.0, 1.0)
+	if freno_mano_activo and recto and absf(rapidez_actual) > 2.0:
+		intensidad_derrape = maxf(intensidad_derrape, 0.9)
 	
 	var nueva_vel: Vector3 = v_fwd * comp_fwd + v_lat * comp_lat
 	avance.x = nueva_vel.x
@@ -415,7 +544,7 @@ func _physics_process(delta):
 	# 8. INTERPOLACIÓN DEL BALANCEO DE CARROCERÍA (Suspensión activa con lerpf)
 	if modelo_nodo:
 		# Roll: inclinación lateral centrífuga en curvas y derrapes
-		var factor_roll = 1.35 if esta_derrapando else 1.0
+		var factor_roll = lerpf(1.0, 1.35, derrape_f)
 		var roll_obj = clampf(-volante_curva * (rapidez_actual / speed_caminar) * 0.05 * factor_roll, -0.09, 0.09)
 		roll_chasis = lerpf(roll_chasis, roll_obj, clampf(suavizado_suspension * delta, 0.0, 1.0))
 		
@@ -427,7 +556,10 @@ func _physics_process(delta):
 			pitch_obj = 0.04
 		pitch_chasis = lerpf(pitch_chasis, pitch_obj, clampf(suavizado_suspension * delta, 0.0, 1.0))
 		
-		modelo_nodo.rotation = Vector3(pitch_chasis, PI, roll_chasis)
+		# Giro extra de la carrocería (solo visual) para que el ángulo del derrape se note: la cola se ve salir más que en la física
+		var yaw_visual_obj := clampf(angulo_deslizamiento * exageracion_visual_derrape * derrape_f, -0.35, 0.35)
+		yaw_visual_actual = lerpf(yaw_visual_actual, yaw_visual_obj, clampf(8.0 * delta, 0.0, 1.0))
+		modelo_nodo.rotation = Vector3(pitch_chasis, PI + yaw_visual_actual, roll_chasis)
 	
 	# Ejecutar movimiento físico
 	move_and_slide()
@@ -456,9 +588,9 @@ func _physics_process(delta):
 	
 	# 9. CONTROL DIRECTO DEL SONIDO DE DERRAPE (Derrape_Rally.mp3 en el momento exacto)
 	if sonido_derrape and sonido_derrape.stream:
-		var en_freno_mano = tecla_derrape and absf(rapidez_actual) > 1.2
-		var en_derrape_curva = esta_derrapando and (absf(comp_lateral_actual) > 0.6 or intensidad_derrape > 0.15)
-		var debe_sonar = is_on_floor() and (en_freno_mano or en_derrape_curva)
+		var en_freno_mano = freno_mano_activo and absf(rapidez_actual) > 1.2
+		var en_derrape_curva = esta_derrapando and (absf(comp_lateral_actual) > 0.9 or intensidad_derrape > 0.12) # sigue sonando mientras la cola desliza, aunque ya se haya soltado espacio
+		var debe_sonar = is_on_floor() and absf(rapidez_actual) > 1.2 and (en_freno_mano or en_derrape_curva)
 		
 		if debe_sonar:
 			if not sonido_derrape.playing:
@@ -466,13 +598,14 @@ func _physics_process(delta):
 			if sonido_derrape.volume_db < -25.0:
 				sonido_derrape.volume_db = -10.0 # Ataque sonoro instantáneo en el momento justo
 			
-			var factor_vel = clampf(absf(rapidez_actual) / 22.0, 0.25, 1.0)
+			var factor_vel = clampf(absf(rapidez_actual) / 22.0, 0.3, 1.0)
+			var fuerza = clampf(0.4 + intensidad_derrape * 0.6, 0.4, 1.0) # más ángulo de deslizamiento = más chillido
 			var boost_mano = 3.0 if en_freno_mano else 0.0
-			var target_vol = lerpf(-4.0, 3.5, factor_vel) + boost_mano
+			var target_vol = lerpf(-8.0, 3.5, factor_vel * fuerza) + boost_mano
 			sonido_derrape.volume_db = lerpf(sonido_derrape.volume_db, target_vol, clampf(delta * 18.0, 0.0, 1.0))
-			sonido_derrape.pitch_scale = lerpf(0.96, 1.15, factor_vel)
+			sonido_derrape.pitch_scale = lerpf(0.94, 1.14, factor_vel) + intensidad_derrape * 0.04
 		else:
-			sonido_derrape.volume_db = lerpf(sonido_derrape.volume_db, -80.0, clampf(delta * 12.0, 0.0, 1.0))
+			sonido_derrape.volume_db = move_toward(sonido_derrape.volume_db, -80.0, 90.0 * delta) # cola de sonido: se apaga en ~0.5 s, no corta de golpe
 			if sonido_derrape.volume_db < -50.0 and sonido_derrape.playing:
 				sonido_derrape.stop()
 	
