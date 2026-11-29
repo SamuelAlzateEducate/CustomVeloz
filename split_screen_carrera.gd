@@ -356,8 +356,10 @@ func _actualizar_hud_p2() -> void:
 		if _l2_pb:
 			_l2_pb.text            = "RÉCORD  %s" % partida.formato_tiempo(pb_v, true)
 		if _l2_vuelta:
-			var vp2: int = partida.get("vueltas_p2") if "vueltas_p2" in partida else 0
-			var vmax: int = partida.metas
+			var vp2_val: Variant = partida.get("vueltas_p2") if "vueltas_p2" in partida else 0
+			var vp2: int = int(vp2_val)
+			var vmax_val: Variant = partida.get("metas") if "metas" in partida else 3
+			var vmax: int = int(vmax_val)
 			_l2_vuelta.text = "J2: VUELTA %d / %d" % [mini(vp2 + 1, vmax), vmax]
 
 	# Alerón P2
@@ -418,11 +420,3 @@ func _actualizar_hud_p2() -> void:
 			_l2_cohete.text = "MISIL [NUM 2 / B] x%d" % cohetes
 		else:
 			_l2_cohete.text = ""
-	# Vueltas P2
-	var partida: Node = get_tree().get_first_node_in_group("partida")
-	if _l2_vuelta and partida:
-		var vp2_val: Variant = partida.get("vueltas_p2") if "vueltas_p2" in partida else 0
-		var vp2: int = int(vp2_val)
-		var vmax_val: Variant = partida.get("metas") if "metas" in partida else 3
-		var vmax: int = int(vmax_val)
-		_l2_vuelta.text = "J2: VUELTA %d / %d" % [mini(vp2 + 1, vmax), vmax]

@@ -614,6 +614,7 @@ func _on_esfera_cohete(body: Node3D, a: Area3D) -> void:
 	)
 
 func _conos() -> void:
+	var scn_cono: Script = load("res://cono_obstaculo.gd") as Script
 	# Conos de tráfico dinámicos con física realista distribuidos por todo el circuito
 	var mat_naranja := StandardMaterial3D.new()
 	mat_naranja.albedo_color = Color(1.0, 0.28, 0.0) # Naranja seguridad
@@ -688,7 +689,7 @@ func _conos() -> void:
 
 	for par in pares:
 		var s: float = s_meta + float(par[0])
-		var cono := ConoObstaculo.new()
+		var cono: RigidBody3D = scn_cono.new() as RigidBody3D
 		cono.position = pos_en(s) + der_en(s) * float(par[1]) + Vector3(0.0, 0.38, 0.0)
 		cono.rotation.y = _yaw(adelante_en(s))
 
@@ -718,6 +719,7 @@ func _conos() -> void:
 		add_child(cono)
 
 func _chicanas() -> void:
+	var scn_barrera: Script = load("res://barrera_chicana.gd") as Script
 	# Obstáculos pesados de obras viales (Barreras de Chicana / Zig-Zag).
 	# Se colocan en 3 zonas estratégicas del circuito donde la pista es ancha
 	# forzando a los jugadores a frenar y zigzaguear (eslalon) entre ellas.
@@ -726,7 +728,7 @@ func _chicanas() -> void:
 	var img := Image.create(128, 32, false, Image.FORMAT_RGBA8)
 	for x in 128:
 		for y in 32:
-			var stripe := ((x + y) / 12) % 2 == 0
+			var stripe: bool = int(floor(float(x + y) / 12.0)) % 2 == 0
 			var col := Color(0.98, 0.35, 0.05) if stripe else Color(0.96, 0.96, 0.96)
 			if y < 3 or y >= 29:
 				col = Color(0.12, 0.12, 0.14)
@@ -790,7 +792,7 @@ func _chicanas() -> void:
 		var s: float = s_meta + float(item[0])
 		var lado_x: float = float(item[1])
 		
-		var barrera := BarreraChicana.new()
+		var barrera: RigidBody3D = scn_barrera.new() as RigidBody3D
 		barrera.position = pos_en(s) + der_en(s) * lado_x + Vector3(0.0, 0.20, 0.0)
 		barrera.rotation.y = _yaw(adelante_en(s))
 		

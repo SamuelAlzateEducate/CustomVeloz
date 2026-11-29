@@ -1,3 +1,4 @@
+@tool
 class_name BarreraChicana
 extends RigidBody3D
 

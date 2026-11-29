@@ -1,3 +1,4 @@
+@tool
 class_name ConoObstaculo
 extends RigidBody3D
 
@@ -5,7 +6,7 @@ extends RigidBody3D
 ## Reacciona al impacto de los carros volando y rodando por la pista
 ## sin frenar en seco el carro ni causar caídas bruscas en las RPM del motor.
 
-const SND_IMPACTO := preload("res://Sonidos_Carros/CarroRally_Personaje/impacto_cono.wav")
+
 
 var fue_golpeado := false
 var _cooldown_sonido := 0.0
@@ -82,8 +83,14 @@ func al_chocar(carro: Node) -> void:
 	apply_torque_impulse(torque)
 
 func _reproducir_sonido() -> void:
+	var snd_path := "res://Sonidos_Carros/CarroRally_Personaje/impacto_cono.wav"
+	if not ResourceLoader.exists(snd_path):
+		return
+	var stream: AudioStream = load(snd_path) as AudioStream
+	if not stream:
+		return
 	var p := AudioStreamPlayer3D.new()
-	p.stream = SND_IMPACTO
+	p.stream = stream
 	p.pitch_scale = randf_range(0.96, 1.12) # Tono plástico limpio y natural
 	p.volume_db = -2.0 # Volumen equilibrado y agradable
 	p.max_distance = 45.0

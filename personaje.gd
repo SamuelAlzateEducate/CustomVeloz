@@ -122,6 +122,8 @@ var distancia_ejes: float = 2.56      # m entre eje delantero y trasero (se mide
 var ancho_via: float = 1.55           # m entre ruedas izquierda y derecha (se mide del modelo 3D en _ready)
 var _derrape_prev_tecla: bool = false
 var _slip_max_derrape: float = 0.0
+var _ax_filtrada: float = 0.0
+var _comp_fwd_prev: float = 0.0
 
 func _ready():
 	floor_snap_length = pegado_al_suelo
@@ -279,7 +281,7 @@ func _physics_process(delta):
 	
 	# Control de estado de derrape activo (Mecánica de rally arcade / Freno de mano)
 	var puede_derrapar := rapidez_actual >= velocidad_min_derrape and is_on_floor()
-	var _freno_mano_nuevo := tecla_derrape and not _derrape_prev_tecla
+	var freno_mano_nuevo := tecla_derrape and not _derrape_prev_tecla
 	_derrape_prev_tecla = tecla_derrape
 	var derrape_previo := esta_derrapando
 	# Se activa derrape / freno de mano si se pulsa espacio y hay velocidad suficiente (en recta o en curva)
@@ -293,8 +295,8 @@ func _physics_process(delta):
 	var dist_cg_tras := distancia_ejes * reparto_peso_delantero # b: del centro de gravedad al eje trasero
 	var dist_cg_del := distancia_ejes - dist_cg_tras            # a: del centro de gravedad al eje delantero
 	var peso_del := dist_cg_tras / distancia_ejes               # fracción del peso sobre el eje delantero
-	var _peso_tras := 1.0 - peso_del
-	var _inercia_yaw := maxf(dist_cg_del * dist_cg_tras, 0.5)
+	var peso_tras := 1.0 - peso_del
+	var inercia_yaw := maxf(dist_cg_del * dist_cg_tras, 0.5)
 	
 	# Agarre del eje trasero: el freno de mano bloquea las ruedas traseras (cae rápido) y al soltar
 	# se recupera de forma PROGRESIVA (así el derrape no se corta de golpe al soltar espacio)
