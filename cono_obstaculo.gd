@@ -15,7 +15,7 @@ func _ready() -> void:
 	mass = 2.0
 	gravity_scale = 1.6
 	collision_layer = 2 # Capa 2 (conos / obstáculos)
-	collision_mask = 1 | 2 # Pista (1), carros (1), y otros conos (2)
+	collision_mask = 1 | 2 | 8 # Pista y jugador (1), otros conos (2), rivales (8)
 	contact_monitor = true
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
@@ -25,7 +25,7 @@ func _ready() -> void:
 	var detector := Area3D.new()
 	detector.name = "DetectorCarro"
 	detector.collision_layer = 0
-	detector.collision_mask = 1 # Detecta carros en capa 1 (jugador y rivales)
+	detector.collision_mask = 1 | 8 # Detecta jugador en capa 1 y rivales en capa 8
 	var col_shape := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
 	cyl.radius = 0.55
@@ -64,7 +64,9 @@ func al_chocar(carro: Node) -> void:
 		# Penalización perceptible al chocar: 1.6 m/s ≈ 5.8 km/h por cono.
 		# Chocar contra 1 cono quita ~5.8 km/h; chocar contra 3 en fila quita ~17.3 km/h.
 		var perdida_ms: float = 1.6
-		if "rapidez_actual" in carro:
+		if carro.has_method("frenar_por_obstaculo"):
+			carro.frenar_por_obstaculo(perdida_ms, 0.8)
+		elif "rapidez_actual" in carro:
 			if carro.rapidez_actual > 0.0:
 				carro.rapidez_actual = maxf(carro.rapidez_actual - perdida_ms, 0.0)
 			elif carro.rapidez_actual < 0.0:

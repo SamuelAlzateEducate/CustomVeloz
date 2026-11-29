@@ -3,7 +3,6 @@
 [ext_resource type="Script" path="res://carro_lobby.gd" id="1_carro_lobby"]
 [ext_resource type="PackedScene" uid="uid://c41w2txrmtlif" path="res://Modelos_Carros/Carro_Jugador/rally.glb" id="2_rally"]
 [ext_resource type="Script" path="res://lobby_ui.gd" id="3_lobby_ui"]
-[ext_resource type="AudioStream" path="res://Sonidos_Carros/CarroRally_Personaje/cambio_marcha.wav" id="4_audio_cambio"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_Lobby"]
 sky_top_color = Color(0.0392157, 0.0705882, 0.14902, 1)
@@ -228,7 +227,6 @@ mouse_filter = 2
 script = ExtResource("3_lobby_ui")
 
 [node name="AudioUI" type="AudioStreamPlayer" parent="UI/Control"]
-stream = ExtResource("4_audio_cambio")
 volume_db = -4.0
 
 [node name="MargenUI" type="MarginContainer" parent="UI/Control"]

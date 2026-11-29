@@ -950,7 +950,8 @@ func _desmontar_cohete_visual() -> void:
 		_cohete_montado = null
 
 func _sonido_equipado() -> void:
-	var snd_path := "res://Sonidos_Armas/cohete_equipado.mp3"
+	# Sonido limpio y nítido al armar el cohete (arcade pickup brillante sin ruidos sordos)
+	var snd_path := "res://Sonidos_Carros/CarroRally_Personaje/mejora_pickup.wav"
 	if not ResourceLoader.exists(snd_path):
 		return
 	if is_instance_valid(_snd_equipado):
@@ -958,7 +959,8 @@ func _sonido_equipado() -> void:
 		_snd_equipado.queue_free()
 	_snd_equipado = AudioStreamPlayer.new()
 	_snd_equipado.stream = load(snd_path)
-	_snd_equipado.volume_db = -8.0
+	_snd_equipado.pitch_scale = 1.35 # Tono distintivo y enérgico para el arma
+	_snd_equipado.volume_db = -10.0
 	add_child(_snd_equipado)
 	_snd_equipado.play()
 	_snd_equipado.finished.connect(_snd_equipado.queue_free)

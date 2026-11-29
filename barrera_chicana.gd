@@ -15,7 +15,7 @@ func _ready() -> void:
 	mass = 140.0 # Barrera de concreto/polímero pesado de seguridad vial
 	gravity_scale = 2.0
 	collision_layer = 2 # Capa 2 (obstáculos)
-	collision_mask = 1 | 2 # Pista (1), carros (1), otros obstáculos (2)
+	collision_mask = 1 | 2 | 8 # Pista y jugador (1), otros obstáculos (2), rivales (8)
 	contact_monitor = true
 	max_contacts_reported = 4
 	
@@ -23,7 +23,7 @@ func _ready() -> void:
 	var detector := Area3D.new()
 	detector.name = "DetectorCarro"
 	detector.collision_layer = 0
-	detector.collision_mask = 1 # Carros en capa 1 (jugador y rivales)
+	detector.collision_mask = 1 | 8 # Jugador en capa 1 y rivales en capa 8
 	
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -52,7 +52,9 @@ func al_chocar(carro: Node) -> void:
 		# Penalización severa por comerse la barrera de lleno sin frenar ni zigzaguear:
 		# Resta 11.0 m/s (≈ 40 km/h). Obliga a frenar a tiempo.
 		var penalizacion_ms := 11.0
-		if "rapidez_actual" in carro:
+		if carro.has_method("impactar_barrera_pesada"):
+			carro.impactar_barrera_pesada(penalizacion_ms)
+		elif "rapidez_actual" in carro:
 			if carro.rapidez_actual > 0.0:
 				carro.rapidez_actual = maxf(carro.rapidez_actual - penalizacion_ms, 3.0)
 			elif carro.rapidez_actual < 0.0:

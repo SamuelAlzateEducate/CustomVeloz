@@ -606,12 +606,6 @@ func _on_esfera_cohete(body: Node3D, a: Area3D) -> void:
 	if eventos and eventos.has_method("_on_evento"):
 		eventos._on_evento(a.global_position)
 	print("[pista] esfera roja (cohete) recogida por: ", body.name)
-	# Reaparición dinámica para mantener la pista viva
-	get_tree().create_timer(10.0).timeout.connect(func():
-		if is_instance_valid(a):
-			a.visible = true
-			a.set_deferred("monitoring", true)
-	)
 
 func _conos() -> void:
 	var scn_cono: Script = load("res://cono_obstaculo.gd") as Script

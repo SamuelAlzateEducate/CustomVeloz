@@ -76,7 +76,7 @@ func _ready() -> void:
 	floor_snap_length = 3.0
 	floor_constant_speed = true
 	collision_layer = 8
-	collision_mask = 9 # Capa 1 (pista y jugador) + Capa 8 (otros rivales)
+	collision_mask = 1 | 2 | 8 # Capa 1 (pista y jugador) + Capa 2 (obstáculos) + Capa 8 (rivales)
 	
 	_modelo = get_node_or_null("Modelo")
 	_buscar_jugador()
@@ -350,7 +350,6 @@ func activar_turbo(duracion: float = 2.4) -> void:
 	if is_instance_valid(_luz_turbo):
 		_luz_turbo.light_energy = 2.5
 	
-	_sonar_pop_escape()
 	print("[Rival ", name, "] ¡ACTIVÓ TURBO NITRO!")
 
 func _desactivar_turbo() -> void:
@@ -432,23 +431,24 @@ func _generar_chispas_choque(pos: Vector3, normal: Vector3) -> void:
 	p.global_position = pos
 	get_tree().create_timer(0.4).timeout.connect(p.queue_free)
 
-func _sonar_pop_escape() -> void:
-	var idx := randi_range(1, 5)
-	var snd_path := "res://Sonidos_Carros/CarroRally_Personaje/pop_als_%d.wav" % idx
-	if ResourceLoader.exists(snd_path):
-		var snd := AudioStreamPlayer3D.new()
-		snd.stream = load(snd_path)
-		snd.volume_db = 0.0
-		snd.max_distance = 45.0
-		add_child(snd)
-		snd.play()
-		snd.finished.connect(snd.queue_free)
-
 func _verificar_victoria_rival() -> void:
 	if vueltas >= 3:
 		var partida: Node = get_tree().get_first_node_in_group("partida")
 		if partida and partida.has_method("perder") and not ConfigJuego.dos_jugadores:
 			partida.perder("¡%s cruzó la meta primero!" % name)
+
+func frenar_por_obstaculo(perdida_ms: float, tiempo_afectado: float = 0.8) -> void:
+	velocidad_actual = maxf(velocidad_actual - perdida_ms, 2.0)
+	reloj_lento = maxf(reloj_lento, tiempo_afectado)
+	_desactivar_turbo()
+
+func impactar_barrera_pesada(penalizacion_ms: float = 11.0) -> void:
+	velocidad_actual = maxf(velocidad_actual - penalizacion_ms, 2.0)
+	reloj_lento = maxf(reloj_lento, 2.4) # Retraso notable para que el choque se sienta severo
+	_desactivar_turbo()
+	# Leve empuje de desestabilización
+	rotate_y(randf_range(-0.30, 0.30))
+	print("[Rival ", name, "] ¡CHOCÓ CONTRA BARRERA! Penalización: ", penalizacion_ms, " m/s")
 
 func recibir_impacto() -> void:
 	estado = Estado.IMPACTADO

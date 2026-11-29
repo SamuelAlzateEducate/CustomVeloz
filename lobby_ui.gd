@@ -64,10 +64,7 @@ func _on_btn_jugar_pressed() -> void:
 	ConfigJuego.ganador = 0
 	if musica_lobby and is_instance_valid(musica_lobby) and musica_lobby.playing:
 		var tw := create_tween()
-		tw.tween_property(musica_lobby, "volume_db", -40.0, 0.22)
-	if audio_ui and audio_ui.stream:
-		audio_ui.play()
-		await get_tree().create_timer(0.22).timeout
+		tw.tween_property(musica_lobby, "volume_db", -40.0, 0.15)
 	if escena_carrera != "":
 		get_tree().change_scene_to_file(escena_carrera)
 
@@ -79,10 +76,7 @@ func _on_btn_dos_j_pressed() -> void:
 	ConfigJuego.ganador = 0
 	if musica_lobby and is_instance_valid(musica_lobby) and musica_lobby.playing:
 		var tw := create_tween()
-		tw.tween_property(musica_lobby, "volume_db", -40.0, 0.22)
-	if audio_ui and audio_ui.stream:
-		audio_ui.play()
-		await get_tree().create_timer(0.22).timeout
+		tw.tween_property(musica_lobby, "volume_db", -40.0, 0.15)
 	if escena_carrera != "":
 		get_tree().change_scene_to_file(escena_carrera)
 
