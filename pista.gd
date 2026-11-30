@@ -134,6 +134,27 @@ func der_en(s: float) -> Vector3:
 func adelante_en(s: float) -> Vector3:
 	return Vector3.UP.cross(der_en(s)).normalized()
 
+## Calcula la distancia total recorrida de un carro en la carrera (vueltas + avance en pista)
+func progreso_carrera(pos: Vector3, vueltas_hechas: int) -> float:
+	var m := centro.size()
+	if m == 0 or largo <= 0.001:
+		return 0.0
+	var mejor_d := 1e9
+	var mejor_idx := 0
+	for i in m:
+		var dx := pos.x - centro[i].x
+		var dz := pos.z - centro[i].z
+		var d2 := dx * dx + dz * dz
+		if d2 < mejor_d:
+			mejor_d = d2
+			mejor_idx = i
+	var s_aprox: float = largo * (float(mejor_idx) / float(m))
+	var s_en_vuelta: float = fposmod(s_aprox - s_meta, largo)
+	# Si está en la parrilla de salida antes de cruzar la meta al inicio
+	if vueltas_hechas == 0 and (en_cuenta or _reloj < 15.0) and s_en_vuelta > largo * 0.6:
+		s_en_vuelta -= largo
+	return float(vueltas_hechas) * largo + s_en_vuelta
+
 # ------------------------------------------------------------------ mallas
 static func _quad(v: PackedVector3Array, nr: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3, arriba: bool = false) -> void:
 	var n := (b - a).cross(c - a)
@@ -361,6 +382,7 @@ func _construir_juego() -> void:
 	_chicanas()
 	_luces_neon()
 	_luces_medio_pista()
+	_hornear_navmesh()   # ← NavMesh para pathfinding de rivales
 	_preparar_carrera()
 
 func _semaforo() -> void:
@@ -913,20 +935,86 @@ func _luces_medio_pista() -> void:
 			add_child(luz_carril)
 			luz_carril.position = p_pos + Vector3(0, 0.35, 0)
 
+## =====================================================================
+## NAVEGACIÓN: Hornea el NavMesh sobre la geometría de la pista
+## Esto permite que los rivales usen NavigationAgent3D para encontrar
+## el mejor camino alrededor de muros, conos y barreras.
+## =====================================================================
+func _hornear_navmesh() -> void:
+	# Crear la región de navegación y el mapa de navegación
+	var region := NavigationRegion3D.new()
+	region.name = "RegionNavegacion"
+	add_child(region)
+
+	var nav_mesh := NavigationMesh.new()
+	# Tamaño de celda: más pequeño = más preciso pero más lento al hornear
+	nav_mesh.cell_size = 0.5
+	nav_mesh.cell_height = 0.25
+	# Dimensiones del agente (aproxima el ancho del carro)
+	nav_mesh.agent_height = 1.8
+	nav_mesh.agent_radius = 1.6    # mitad del ancho del carro
+	nav_mesh.agent_max_climb = 0.6
+	nav_mesh.agent_max_slope = 50.0
+	# Filtrar áreas demasiado pequeñas para que los carros quepan
+	nav_mesh.region_min_size = 4.0
+	# Incluir TODA la geometría hija de este nodo (pista, muros, etc.)
+	nav_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	nav_mesh.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_ROOT_NODE_CHILDREN
+
+	region.navigation_mesh = nav_mesh
+	# Hornear en hilo separado para no congelar el juego (async = true)
+	region.bake_navigation_mesh(true)
+	print("[Pista] NavMesh horneándose en segundo plano...")
+
+## Calcula la trazada ideal para los rivales evitando barreras y muros en chicanas
+func calcular_offset_trazada(s_abs: float, lado_base: float) -> float:
+	var s_rel: float = fposmod(s_abs - s_meta, largo)
+	var chicanas_pos := [
+		[500.0, -3.8], [522.0,  3.8], [544.0, -3.8],
+		[1140.0, 3.8], [1162.0, -3.8], [1184.0, 3.8],
+		[1530.0, -3.8], [1555.0, 3.8], [1575.0, -3.8]
+	]
+	
+	var influ_total: float = 0.0
+	var offset_acum: float = 0.0
+	for c in chicanas_pos:
+		var c_s: float = float(c[0])
+		var c_lado: float = float(c[1])
+		var dist: float = absf(s_rel - c_s)
+		if dist < 16.0:
+			var w: float = 1.0 - (dist / 16.0)
+			w = w * w
+			var lado_abierto: float = -signf(c_lado) * 3.2
+			offset_acum += lado_abierto * w
+			influ_total += w
+	
+	if influ_total > 0.001:
+		var lado_evasion: float = offset_acum / influ_total
+		var factor: float = clampf(influ_total, 0.0, 1.0)
+		return lerpf(lado_base, lado_evasion, factor)
+	
+	return lado_base
+
 # Coloca la ruta de los rivales sobre la pista y congela la grilla hasta que el semaforo se ponga en verde
 func _preparar_carrera() -> void:
 	var rivales := get_tree().get_nodes_in_group("rival")
-	var lados := [2.5, -2.5, 0.0]
+	var lados := [1.6, -1.6, 0.0]
 	for k in rivales.size():
 		var r: Node = rivales[k]
 		var ruta: Array[Vector3] = []
-		var lado: float = lados[k % lados.size()]
+		var lado_base: float = lados[k % lados.size()]
 		var s := s_meta + 4.0
+		# Paso de 7 metros para mayor precisión y suavidad en curvas y chicanas
 		while s < s_meta + largo - 4.0:
-			ruta.append(pos_en(s) + der_en(s) * (lado + sin(s * 0.03 + float(k)) * 1.0))
-			s += 14.0
+			var lado_trazada: float = calcular_offset_trazada(s, lado_base)
+			# Pequeña variación para que no se clonen exactamente en rectas abiertas
+			if absf(lado_trazada - lado_base) < 0.2:
+				lado_trazada += sin(s * 0.04 + float(k) * 1.5) * 0.4
+			ruta.append(pos_en(s) + der_en(s) * clampf(lado_trazada, -5.2, 5.2))
+			s += 7.0
 		r.set("ruta", ruta)
 		r.set("indice", 0)
+		r.set("distancia_llegada", 5.0)
 		r.set("reloj_onda", 15.0) # Espera 15s antes del primer ataque segun la documentacion
 	for j in get_tree().get_nodes_in_group("jugador"):
 		j.set_physics_process(false)

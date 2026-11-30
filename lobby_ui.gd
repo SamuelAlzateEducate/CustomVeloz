@@ -33,6 +33,42 @@ func _ready() -> void:
 		btn_salir.mouse_entered.connect(_on_btn_mouse_entered.bind(btn_salir))
 		btn_salir.mouse_exited.connect(_on_btn_mouse_exited.bind(btn_salir))
 
+	# Control de volumen de música en Lobby
+	var vbox_botones := get_node_or_null("MargenUI/VBoxIzquierda/VBoxBotones")
+	if vbox_botones:
+		var hbox_vol := HBoxContainer.new()
+		hbox_vol.alignment = BoxContainer.ALIGNMENT_BEGIN
+		hbox_vol.add_theme_constant_override("separation", 10)
+		
+		var l_vol := Label.new()
+		l_vol.text = "🎵 MÚSICA:"
+		l_vol.add_theme_font_size_override("font_size", 13)
+		l_vol.add_theme_color_override("font_color", Color("#00E5FF"))
+		hbox_vol.add_child(l_vol)
+		
+		var slider_vol := HSlider.new()
+		slider_vol.min_value = 0.0
+		slider_vol.max_value = 1.0
+		slider_vol.step = 0.05
+		slider_vol.value = ConfigJuego.volumen_musica
+		slider_vol.custom_minimum_size = Vector2(100, 20)
+		hbox_vol.add_child(slider_vol)
+		
+		var l_pct := Label.new()
+		l_pct.text = "%d%%" % int(round(ConfigJuego.volumen_musica * 100.0))
+		l_pct.add_theme_font_size_override("font_size", 13)
+		l_pct.add_theme_color_override("font_color", Color("#FFEA00"))
+		l_pct.custom_minimum_size = Vector2(38, 16)
+		hbox_vol.add_child(l_pct)
+		
+		slider_vol.value_changed.connect(func(val: float):
+			ConfigJuego.volumen_musica = val
+			l_pct.text = "%d%%" % int(round(val * 100.0))
+			if musica_lobby:
+				ConfigJuego.aplicar_volumen_musica(musica_lobby)
+		)
+		vbox_botones.add_child(hbox_vol)
+
 func _on_btn_mouse_entered(btn: Button) -> void:
 	btn.pivot_offset = btn.size / 2.0
 	var tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -51,8 +87,8 @@ func _iniciar_musica_lobby() -> void:
 		if stream is AudioStreamMP3:
 			stream.loop = true
 		musica_lobby.stream = stream
-	musica_lobby.volume_db = -8.0
 	musica_lobby.bus = "Master"
+	ConfigJuego.aplicar_volumen_musica(musica_lobby)
 	add_child(musica_lobby)
 	musica_lobby.play()
 

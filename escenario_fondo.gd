@@ -856,7 +856,7 @@ func _construir_publico() -> void:
 		var r_dist: float = fposmod(sin(float(i) * 19.123) * 31415.9, 1.0)
 		var dist: float = mitad_pista + 1.2 + r_dist * 2.2 # Entre 8.2m y 10.4m (en plena vereda)
 		var pos_esp: Vector3 = p + der * (dist * lado)
-		pos_esp.y = p.y + 0.15 # Apoyado exactamente en el suelo de la acera (cero flotación)
+		pos_esp.y = p.y + 0.70 # Elevado sobre gradería/acera para asomarse naturalmente sobre la baranda (sin parecer enterrados)
 
 		var hacia_p: Vector3 = (p - pos_esp)
 		hacia_p.y = 0.0

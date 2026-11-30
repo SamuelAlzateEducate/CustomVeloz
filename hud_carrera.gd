@@ -22,6 +22,32 @@ var l_aleron: Label
 var l_rebufo: Label
 var pb_nitro: ProgressBar
 
+# Panel de Posición
+var panel_pos: Panel
+var l_pos_titulo: Label
+var l_pos_numero: Label
+var l_pos_total: Label
+
+# Radar / Minimapa
+var panel_minimapa: Panel
+var l_mapa_titulo: Label
+var ctrl_minimapa: Control
+
+# Control de volumen de música en HUD
+var panel_volumen: Panel
+var slider_musica: HSlider
+var l_vol_pct: Label
+
+# Geometría y proyección del minimapa
+var _mapa_listo: bool = false
+var _min_x: float = 0.0
+var _min_z: float = 0.0
+var _escala_mapa: float = 1.0
+var _offset_mapa: Vector2 = Vector2.ZERO
+var _puntos_mapa: PackedVector2Array = PackedVector2Array()
+var _meta_p1: Vector2 = Vector2.ZERO
+var _meta_p2: Vector2 = Vector2.ZERO
+
 func _etiqueta(tam: int, color: Color) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", tam)
@@ -56,15 +82,70 @@ func _ready() -> void:
 	l_delta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l_delta.add_theme_constant_override("outline_size", 8)
 	
+	# Panel de control de volumen en la carrera
+	panel_volumen = Panel.new()
+	panel_volumen.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	panel_volumen.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	panel_volumen.offset_left = 24
+	panel_volumen.offset_bottom = -46
+	panel_volumen.offset_top = -80
+	panel_volumen.offset_right = 270
+	
+	var sb_vol := StyleBoxFlat.new()
+	sb_vol.bg_color = Color(0.04, 0.07, 0.12, 0.85)
+	sb_vol.border_color = Color(0.0, 0.85, 1.0, 0.35)
+	sb_vol.set_border_width_all(1)
+	sb_vol.set_corner_radius_all(6)
+	panel_volumen.add_theme_stylebox_override("panel", sb_vol)
+	add_child(panel_volumen)
+	
+	var hbox_v := HBoxContainer.new()
+	hbox_v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hbox_v.offset_left = 8
+	hbox_v.offset_right = -8
+	hbox_v.offset_top = 4
+	hbox_v.offset_bottom = -4
+	hbox_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	hbox_v.add_theme_constant_override("separation", 8)
+	panel_volumen.add_child(hbox_v)
+	
+	var l_vol_lbl := Label.new()
+	l_vol_lbl.text = "🎵 MÚSICA:"
+	l_vol_lbl.add_theme_font_size_override("font_size", 12)
+	l_vol_lbl.add_theme_color_override("font_color", Color("#00E5FF"))
+	l_vol_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	l_vol_lbl.add_theme_constant_override("outline_size", 4)
+	hbox_v.add_child(l_vol_lbl)
+	
+	slider_musica = HSlider.new()
+	slider_musica.min_value = 0.0
+	slider_musica.max_value = 1.0
+	slider_musica.step = 0.05
+	slider_musica.value = ConfigJuego.volumen_musica
+	slider_musica.custom_minimum_size = Vector2(95, 16)
+	slider_musica.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider_musica.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider_musica.value_changed.connect(_on_volumen_musica_changed)
+	hbox_v.add_child(slider_musica)
+	
+	l_vol_pct = Label.new()
+	l_vol_pct.text = "%d%%" % int(round(ConfigJuego.volumen_musica * 100.0))
+	l_vol_pct.add_theme_font_size_override("font_size", 12)
+	l_vol_pct.add_theme_color_override("font_color", Color("#FFEA00"))
+	l_vol_pct.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	l_vol_pct.add_theme_constant_override("outline_size", 4)
+	l_vol_pct.custom_minimum_size = Vector2(36, 16)
+	hbox_v.add_child(l_vol_pct)
+
 	# Ayuda en la esquina inferior izquierda
-	l_ayuda = _etiqueta(15, Color("#78909C"))
+	l_ayuda = _etiqueta(14, Color("#78909C"))
 	l_ayuda.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	l_ayuda.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	l_ayuda.offset_left = 24
 	l_ayuda.offset_bottom = -16
 	l_ayuda.offset_top = -42
-	l_ayuda.offset_right = 600
-	l_ayuda.text = "[R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo"
+	l_ayuda.offset_right = 720
+	l_ayuda.text = "[R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   [+ / -] Volumen Música"
 
 	# Panel inferior derecho: Velocímetro y Turbo
 	l_vel = _etiqueta(44, C_UI)
@@ -140,11 +221,89 @@ func _ready() -> void:
 	l_cuenta.offset_top = 90
 	l_cuenta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+	# --- Panel superior derecho: Posición en Carrera ---
+	panel_pos = Panel.new()
+	panel_pos.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	panel_pos.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel_pos.offset_left = -170
+	panel_pos.offset_right = -20
+	panel_pos.offset_top = 16
+	panel_pos.offset_bottom = 68
+	
+	var sb_pos := StyleBoxFlat.new()
+	sb_pos.bg_color = Color(0.04, 0.07, 0.12, 0.85)
+	sb_pos.border_color = Color(0.0, 0.85, 1.0, 0.45)
+	sb_pos.set_border_width_all(2)
+	sb_pos.set_corner_radius_all(8)
+	panel_pos.add_theme_stylebox_override("panel", sb_pos)
+	add_child(panel_pos)
+	
+	l_pos_titulo = Label.new()
+	l_pos_titulo.text = "POSICIÓN"
+	l_pos_titulo.add_theme_font_size_override("font_size", 11)
+	l_pos_titulo.add_theme_color_override("font_color", Color("#90CAF9"))
+	l_pos_titulo.position = Vector2(14, 5)
+	panel_pos.add_child(l_pos_titulo)
+	
+	l_pos_numero = Label.new()
+	l_pos_numero.text = "1º"
+	l_pos_numero.add_theme_font_size_override("font_size", 30)
+	l_pos_numero.add_theme_color_override("font_color", C_DORADO)
+	l_pos_numero.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l_pos_numero.add_theme_constant_override("outline_size", 6)
+	l_pos_numero.position = Vector2(14, 18)
+	panel_pos.add_child(l_pos_numero)
+	
+	l_pos_total = Label.new()
+	l_pos_total.text = "/ 3"
+	l_pos_total.add_theme_font_size_override("font_size", 16)
+	l_pos_total.add_theme_color_override("font_color", Color("#78909C"))
+	l_pos_total.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	l_pos_total.add_theme_constant_override("outline_size", 4)
+	l_pos_total.position = Vector2(64, 28)
+	panel_pos.add_child(l_pos_total)
+
+	# --- Panel superior derecho: Radar / Minimapa del Circuito ---
+	panel_minimapa = Panel.new()
+	panel_minimapa.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	panel_minimapa.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel_minimapa.offset_left = -170
+	panel_minimapa.offset_right = -20
+	panel_minimapa.offset_top = 76
+	panel_minimapa.offset_bottom = 296
+	
+	var sb_mapa := StyleBoxFlat.new()
+	sb_mapa.bg_color = Color(0.04, 0.07, 0.12, 0.85)
+	sb_mapa.border_color = Color(0.0, 0.85, 1.0, 0.45)
+	sb_mapa.set_border_width_all(2)
+	sb_mapa.set_corner_radius_all(8)
+	panel_minimapa.add_theme_stylebox_override("panel", sb_mapa)
+	add_child(panel_minimapa)
+	
+	l_mapa_titulo = Label.new()
+	l_mapa_titulo.text = "CIRCUITO"
+	l_mapa_titulo.add_theme_font_size_override("font_size", 11)
+	l_mapa_titulo.add_theme_color_override("font_color", Color("#90CAF9"))
+	l_mapa_titulo.position = Vector2(12, 6)
+	panel_minimapa.add_child(l_mapa_titulo)
+	
+	ctrl_minimapa = Control.new()
+	ctrl_minimapa.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ctrl_minimapa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ctrl_minimapa.draw.connect(_dibujar_minimapa)
+	panel_minimapa.add_child(ctrl_minimapa)
+
 	layer = 10
 	if ConfigJuego.dos_jugadores:
 		# Adaptar posiciones para la mitad superior de la pantalla
 		var mitad_y := 360.0
 		l_vuelta.text = "J1: VUELTA 1 / 3"
+		
+		# Adaptar minimapa y posición para pantalla dividida
+		panel_pos.offset_top = 10
+		panel_pos.offset_bottom = 58
+		panel_minimapa.offset_top = 64
+		panel_minimapa.offset_bottom = 226
 		
 		l_vel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		l_vel.offset_left = -260
@@ -172,6 +331,11 @@ func _ready() -> void:
 		l_aleron.offset_top = mitad_y - 120
 		l_aleron.offset_bottom = mitad_y - 100
 		
+		panel_volumen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		panel_volumen.grow_vertical = Control.GROW_DIRECTION_END
+		panel_volumen.offset_top = mitad_y - 70
+		panel_volumen.offset_bottom = mitad_y - 38
+
 		l_ayuda.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		l_ayuda.grow_vertical = Control.GROW_DIRECTION_END
 		l_ayuda.offset_left = 24
@@ -179,7 +343,7 @@ func _ready() -> void:
 		l_ayuda.offset_top = mitad_y - 34
 		l_ayuda.offset_bottom = mitad_y - 14
 		l_ayuda.add_theme_font_size_override("font_size", 12)
-		l_ayuda.text = "[W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo   [E] Misil"
+		l_ayuda.text = "[W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo   [+ / -] Volumen"
 		
 		l_delta.offset_top = 110
 		l_delta.add_theme_font_size_override("font_size", 28)
@@ -278,3 +442,206 @@ func _process(_delta: float) -> void:
 	if pista:
 		l_cuenta.text = pista.texto_cuenta
 		l_cuenta.add_theme_color_override("font_color", C_UI if pista.en_cuenta else Color("#76FF03"))
+
+	# Actualizar Minimapa
+	if not _mapa_listo and pista and "centro" in pista and pista.centro.size() > 0:
+		_inicializar_geometria_minimapa(pista)
+	if ctrl_minimapa and _mapa_listo:
+		ctrl_minimapa.queue_redraw()
+
+	# Calcular Posición en Carrera en tiempo real
+	if pista and jugador and is_instance_valid(jugador) and ("progreso_carrera" in pista):
+		var autos: Array = []
+		var v_j: int = int(partida.hechas) if partida else 0
+		var dist_j: float = pista.progreso_carrera(jugador.global_position, v_j)
+		autos.append({"nodo": jugador, "dist": dist_j})
+		
+		var rivales := get_tree().get_nodes_in_group("rival")
+		for r in rivales:
+			if is_instance_valid(r) and (r is Node3D):
+				var v_r: int = int(r.get("vueltas")) if r.get("vueltas") != null else 0
+				var dist_r: float = pista.progreso_carrera((r as Node3D).global_position, v_r)
+				autos.append({"nodo": r, "dist": dist_r})
+		
+		if ConfigJuego.dos_jugadores:
+			var jugs := get_tree().get_nodes_in_group("jugador")
+			for j in jugs:
+				if j != jugador and is_instance_valid(j) and (j is Node3D):
+					var v_j2: int = int(partida.get("vueltas_p2")) if (partida and "vueltas_p2" in partida) else 0
+					var dist_j2: float = pista.progreso_carrera((j as Node3D).global_position, v_j2)
+					autos.append({"nodo": j, "dist": dist_j2})
+		
+		autos.sort_custom(func(a, b): return a["dist"] > b["dist"])
+		
+		var pos_actual := 1
+		for i in autos.size():
+			if autos[i]["nodo"] == jugador:
+				pos_actual = i + 1
+				break
+		
+		if l_pos_numero:
+			if pos_actual == 1:
+				l_pos_numero.text = "1º"
+				l_pos_numero.add_theme_color_override("font_color", C_DORADO)
+			elif pos_actual == 2:
+				l_pos_numero.text = "2º"
+				l_pos_numero.add_theme_color_override("font_color", Color("#00E5FF"))
+			elif pos_actual == 3:
+				l_pos_numero.text = "3º"
+				l_pos_numero.add_theme_color_override("font_color", Color("#FF9100"))
+			else:
+				l_pos_numero.text = "%dº" % pos_actual
+				l_pos_numero.add_theme_color_override("font_color", Color("#B0BEC5"))
+		
+		if l_pos_total:
+			l_pos_total.text = "/ %d" % maxi(autos.size(), 3)
+
+func _inicializar_geometria_minimapa(pista: Node) -> void:
+	if not pista or not ("centro" in pista) or pista.centro.is_empty():
+		return
+	
+	var min_x_val := INF
+	var max_x_val := -INF
+	var min_z_val := INF
+	var max_z_val := -INF
+	
+	for p in pista.centro:
+		if p.x < min_x_val: min_x_val = p.x
+		if p.x > max_x_val: max_x_val = p.x
+		if p.z < min_z_val: min_z_val = p.z
+		if p.z > max_z_val: max_z_val = p.z
+	
+	# Margen de seguridad alrededor del trazado (16 metros)
+	min_x_val -= 16.0
+	max_x_val += 16.0
+	min_z_val -= 16.0
+	max_z_val += 16.0
+	
+	_min_x = min_x_val
+	_min_z = min_z_val
+	
+	var ancho_mundo: float = max_x_val - min_x_val
+	var alto_mundo: float = max_z_val - min_z_val
+	if ancho_mundo <= 0.0 or alto_mundo <= 0.0:
+		return
+	
+	var tam_c := ctrl_minimapa.size if ctrl_minimapa else Vector2.ZERO
+	if tam_c.x <= 10.0 or tam_c.y <= 10.0:
+		tam_c = panel_minimapa.size if panel_minimapa else Vector2(150, 220)
+	
+	var pad_x := 10.0
+	var pad_top := 22.0
+	var pad_bot := 10.0
+	
+	var area_w: float = maxf(10.0, tam_c.x - pad_x * 2.0)
+	var area_h: float = maxf(10.0, tam_c.y - pad_top - pad_bot)
+	
+	_escala_mapa = minf(area_w / ancho_mundo, area_h / alto_mundo)
+	_offset_mapa = Vector2(
+		pad_x + (area_w - ancho_mundo * _escala_mapa) * 0.5,
+		pad_top + (area_h - alto_mundo * _escala_mapa) * 0.5
+	)
+	
+	# Proyectar circuito completo a 2D
+	_puntos_mapa.clear()
+	for p in pista.centro:
+		_puntos_mapa.append(_mundo_a_minimapa(p))
+	if _puntos_mapa.size() > 1:
+		_puntos_mapa.append(_puntos_mapa[0]) # Cerrar loop
+	
+	# Línea transversal de la meta
+	var ancho_pista: float = pista.get("ancho") if pista.get("ancho") != null else 12.0
+	var s_m: float = pista.get("s_meta") if pista.get("s_meta") != null else 0.0
+	var m_izq: Vector3 = pista.pos_en(s_m) - pista.der_en(s_m) * (ancho_pista * 0.5)
+	var m_der: Vector3 = pista.pos_en(s_m) + pista.der_en(s_m) * (ancho_pista * 0.5)
+	_meta_p1 = _mundo_a_minimapa(m_izq)
+	_meta_p2 = _mundo_a_minimapa(m_der)
+	
+	_mapa_listo = true
+
+func _mundo_a_minimapa(pos: Vector3) -> Vector2:
+	return Vector2(
+		_offset_mapa.x + (pos.x - _min_x) * _escala_mapa,
+		_offset_mapa.y + (pos.z - _min_z) * _escala_mapa
+	)
+
+func _dibujar_minimapa() -> void:
+	if not _mapa_listo or _puntos_mapa.size() < 2 or not ctrl_minimapa:
+		return
+	
+	# 1. Asfalto del circuito (trazo base oscuro)
+	ctrl_minimapa.draw_polyline(_puntos_mapa, Color(0.14, 0.18, 0.26, 0.95), 8.0, true)
+	
+	# 2. Línea central de neón
+	ctrl_minimapa.draw_polyline(_puntos_mapa, Color(0.0, 0.85, 1.0, 0.75), 2.5, true)
+	
+	# 3. Línea de Meta (amarillo dorado brillante)
+	if _meta_p1 != Vector2.ZERO or _meta_p2 != Vector2.ZERO:
+		ctrl_minimapa.draw_line(_meta_p1, _meta_p2, Color(1.0, 0.92, 0.2, 0.95), 3.0, true)
+	
+	# 4. Rivales IA (Rojo y Fucsia neón)
+	var rivales := get_tree().get_nodes_in_group("rival")
+	for idx in rivales.size():
+		var r: Node = rivales[idx]
+		if not is_instance_valid(r) or not (r is Node3D):
+			continue
+		var r_pos2d := _mundo_a_minimapa((r as Node3D).global_position)
+		var col_rival: Color = Color("#FF1744") if idx == 0 else Color("#E040FB")
+		
+		# Borde negro para contraste
+		ctrl_minimapa.draw_circle(r_pos2d, 4.5, Color(0, 0, 0, 0.9))
+		# Punto del carro rival
+		ctrl_minimapa.draw_circle(r_pos2d, 3.5, col_rival)
+		# Centro blanco
+		ctrl_minimapa.draw_circle(r_pos2d, 1.2, Color(1, 1, 1, 0.9))
+
+	# 5. Jugador 2 (si modo 2 jugadores está activo)
+	if ConfigJuego.dos_jugadores:
+		var jugadores := get_tree().get_nodes_in_group("jugador")
+		if jugadores.size() > 1 and is_instance_valid(jugadores[1]) and (jugadores[1] is Node3D):
+			var j2_pos2d := _mundo_a_minimapa((jugadores[1] as Node3D).global_position)
+			ctrl_minimapa.draw_circle(j2_pos2d, 5.0, Color(0, 0, 0, 0.9))
+			ctrl_minimapa.draw_circle(j2_pos2d, 3.8, Color("#FF9100")) # Naranja J2
+			ctrl_minimapa.draw_circle(j2_pos2d, 1.5, Color(1, 1, 1, 1.0))
+
+	# 6. Jugador Principal (Verde neón destacado con pulso y flecha de dirección)
+	var jugador := get_tree().get_first_node_in_group("jugador") as Node3D
+	if is_instance_valid(jugador):
+		var j_pos2d := _mundo_a_minimapa(jugador.global_position)
+		var t := Time.get_ticks_msec() * 0.006
+		var pulso := (sin(t) + 1.0) * 0.5
+		
+		# Anillo de radar pulsante
+		ctrl_minimapa.draw_arc(j_pos2d, 6.5 + pulso * 2.5, 0.0, TAU, 16, Color(0.0, 1.0, 0.5, 0.45 * (1.0 - pulso * 0.5)), 1.5, true)
+		# Borde exterior negro
+		ctrl_minimapa.draw_circle(j_pos2d, 5.5, Color(0, 0, 0, 0.9))
+		# Relleno verde esmeralda neón
+		ctrl_minimapa.draw_circle(j_pos2d, 4.0, Color("#00E676"))
+		# Núcleo blanco
+		ctrl_minimapa.draw_circle(j_pos2d, 1.8, Color(1, 1, 1, 1.0))
+		
+		# Flecha/vector de orientación hacia donde mira el carro
+		var fwd := -jugador.global_transform.basis.z
+		var fwd_2d := Vector2(fwd.x, fwd.z).normalized()
+		if fwd_2d.length_squared() > 0.01:
+			ctrl_minimapa.draw_line(j_pos2d, j_pos2d + fwd_2d * 8.0, Color(1, 1, 1, 0.95), 2.0, true)
+
+func _on_volumen_musica_changed(nuevo_vol: float) -> void:
+	ConfigJuego.volumen_musica = clampf(nuevo_vol, 0.0, 1.0)
+	if l_vol_pct:
+		l_vol_pct.text = "%d%%" % int(round(ConfigJuego.volumen_musica * 100.0))
+	var partida = get_tree().get_first_node_in_group("partida")
+	if partida and "musica_carrera" in partida:
+		ConfigJuego.aplicar_volumen_musica(partida.musica_carrera)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_EQUAL or event.keycode == KEY_PLUS or event.keycode == KEY_KP_ADD:
+			_ajustar_volumen(0.05)
+		elif event.keycode == KEY_MINUS or event.keycode == KEY_KP_SUBTRACT:
+			_ajustar_volumen(-0.05)
+
+func _ajustar_volumen(cambio: float) -> void:
+	var nuevo := clampf(ConfigJuego.volumen_musica + cambio, 0.0, 1.0)
+	if slider_musica:
+		slider_musica.value = nuevo

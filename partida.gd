@@ -36,10 +36,13 @@ var delta_cp: float = 0.0
 var mostrar_delta_t: float = 0.0
 var aviso_record_t: float = 0.0
 
+var musica_carrera: AudioStreamPlayer = null
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group("partida")
 	cargar_records()
+	_iniciar_musica_carrera()
 	print("[TimeTrial] Intento ", intentos, " | PB Vuelta: ", formato_tiempo(mejor_vuelta, true), " | PB Total: ", formato_tiempo(mejor_total, true))
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -116,6 +119,10 @@ func terminar(nuevo: Estado, motivo: String) -> void:
 		return
 	estado = nuevo
 	print("fin: ", Estado.keys()[estado], " cuadro ", Engine.get_physics_frames(), " (", motivo, ")")
+	if is_instance_valid(musica_carrera) and musica_carrera.playing:
+		var tw := create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_property(musica_carrera, "volume_db", -40.0, 1.5)
 	get_tree().paused = true
 	reloj = espera_reinicio
 
@@ -123,6 +130,46 @@ func reiniciar() -> void:
 	intentos += 1
 	get_tree().paused = false
 	get_tree().reload_current_scene()
+
+# ------------------------------------------------------------------ Música de Carrera
+func _iniciar_musica_carrera() -> void:
+	musica_carrera = AudioStreamPlayer.new()
+	musica_carrera.name = "MusicaCarrera"
+	musica_carrera.process_mode = Node.PROCESS_MODE_ALWAYS
+	musica_carrera.bus = "Master"
+	ConfigJuego.aplicar_volumen_musica(musica_carrera)
+	
+	var stream := _cargar_stream_musica("res://Musica_Carrera.mp3")
+	if not stream:
+		stream = _cargar_stream_musica("res://cyberpunck.mp3")
+	
+	if stream:
+		musica_carrera.stream = stream
+		musica_carrera.finished.connect(_on_musica_terminada)
+		add_child(musica_carrera)
+		musica_carrera.play()
+		print("[Audio] Música de carrera iniciada en bucle: ", musica_carrera.stream)
+
+func _cargar_stream_musica(ruta: String) -> AudioStream:
+	if ResourceLoader.exists(ruta):
+		var res = load(ruta)
+		if res is AudioStream:
+			if "loop" in res:
+				res.set("loop", true)
+			return res
+	if FileAccess.file_exists(ruta):
+		var f := FileAccess.open(ruta, FileAccess.READ)
+		if f:
+			var s := AudioStreamMP3.new()
+			s.data = f.get_buffer(f.get_length())
+			s.loop = true
+			return s
+	return null
+
+func _on_musica_terminada() -> void:
+	# Bucle continuo: mientras la carrera no haya finalizado, seguir en ciclo
+	if estado == Estado.JUGANDO and is_instance_valid(musica_carrera):
+		musica_carrera.play()
 
 # ------------------------------------------------------------------ Persistencia
 func cargar_records() -> void:

@@ -16,13 +16,13 @@ extends CharacterBody3D
 ##     - Recolección de Esferas: reacciona y aprovecha las esferas de la pista.
 ##  6. Reacción al Daño: trompo acrobático, humo y pérdida de control al ser impactado.
 
-enum Estado { CORRER, REBASAR, EMPUJAR, TURBO, IMPACTADO, LENTO }
+enum Estado { CORRER, REBASAR, EMPUJAR, TURBO, IMPACTADO, LENTO, REVERSA }
 
 # --- Parámetros de Rendimiento (configurables en Inspector) ---
 @export var velocidad_maxima: float = 25.5     # m/s base (~92 km/h, comparable al jugador)
 @export var aceleracion: float = 8.5          # m/s²
 @export var velocidad_giro: float = 3.4       # rad/s de velocidad angular
-@export var distancia_llegada: float = 6.5    # metros para avanzar al próximo waypoint
+@export var distancia_llegada: float = 5.0    # metros para avanzar al próximo waypoint
 @export var agresividad: float = 0.75         # 0.0 a 1.0 (nivel de hostilidad y empuje)
 
 # --- Tiempos y Castigos (compatibilidad) ---
@@ -51,7 +51,16 @@ var _desplazamiento_objetivo: float = 0.0
 var _sesgo_evasion_volante: float = 0.0
 var _urgencia_evasion: float = 0.0
 var _cooldown_rebase_lado: float = 0.0
-var _lado_rebase_preferido: float = 1.0
+
+# --- Detección de Atasco y Maniobra de Reversa ---
+var _tiempo_atascado: float = 0.0
+var _empuje_lateral_muro: float = 0.0
+var _maniobra_reversa: bool = false
+var _timer_reversa: float = 0.0
+var _giro_reversa: float = 0.0
+
+# --- Navegación NavMesh (pathfinding real que rodea muros) ---
+var _nav_agent: NavigationAgent3D = null
 
 # --- Combate y Poderes ---
 @export var cohetes_cargados: int = 1
@@ -98,6 +107,19 @@ func _ready() -> void:
 	
 	_timer_misil = randf_range(12.0, 22.0)
 	_timer_turbo = randf_range(7.0, 16.0)
+	
+	# --- NavigationAgent3D: pathfinding real que rodea muros ---
+	_nav_agent = NavigationAgent3D.new()
+	_nav_agent.name = "NavAgente"
+	_nav_agent.path_desired_distance = 2.0        # distancia para avanzar al siguiente nodo del path
+	_nav_agent.target_desired_distance = distancia_llegada
+	_nav_agent.max_speed = velocidad_maxima * 1.4
+	_nav_agent.path_max_distance = 8.0            # re-calcula si se desvía más de 8m del path
+	_nav_agent.avoidance_enabled = true           # evasión RVO entre rivales
+	_nav_agent.radius = 1.6                       # radio del agente (mismo que NavMesh)
+	_nav_agent.avoidance_layers = 8               # capa 8 (rivales se evitan entre sí)
+	_nav_agent.avoidance_mask  = 8
+	add_child(_nav_agent)
 
 func _buscar_jugador() -> void:
 	var jugadores: Array[Node] = get_tree().get_nodes_in_group("jugador")
@@ -114,6 +136,28 @@ func _buscar_jugador() -> void:
 	jugador = mejor_j
 
 func _physics_process(delta: float) -> void:
+	# Manejo de Maniobra de Reversa (desatasco inteligente si chocó con un muro/barrera)
+	if _maniobra_reversa:
+		estado = Estado.REVERSA
+		_timer_reversa -= delta
+		if _timer_reversa <= 0.0:
+			_maniobra_reversa = false
+			velocidad_actual = 6.0
+			_tiempo_atascado = 0.0
+			estado = Estado.CORRER
+			if not ruta.is_empty():
+				indice = (indice + 1) % ruta.size()
+		else:
+			# Retroceder brevemente con suave corrección angular (sin dar media vuelta)
+			rotate_y(_giro_reversa * 1.0 * delta)
+			velocity += get_gravity() * delta
+			var atras_vec: Vector3 = transform.basis.z * 6.5
+			velocity.x = atras_vec.x
+			velocity.z = atras_vec.z
+			move_and_slide()
+			_procesar_colisiones_fisicas()
+			return
+
 	# Refrescar referencia al jugador periódicamente si es necesario
 	if not is_instance_valid(jugador) or Engine.get_physics_frames() % 60 == 0:
 		_buscar_jugador()
@@ -204,21 +248,13 @@ func _physics_process(delta: float) -> void:
 		apply_floor_snap()
 	
 	_procesar_colisiones_fisicas()
+	_detectar_y_escapar_atasco(delta)
 
 func _calcular_volante(delta: float) -> float:
 	if ruta.is_empty():
 		return 0.0
 	
 	var destino_base: Vector3 = ruta[indice]
-	
-	# Avanzar al siguiente waypoint si se alcanzó el actual
-	if plana(global_position, destino_base) < distancia_llegada:
-		indice = (indice + 1) % ruta.size()
-		if indice == 0:
-			vueltas += 1
-			print(name, " completó vuelta ", vueltas)
-			_verificar_victoria_rival()
-		destino_base = ruta[indice]
 	
 	# Look-ahead: interpolar con el punto siguiente para un trazado suave
 	var idx_sig: int = (indice + 1) % ruta.size()
@@ -228,22 +264,89 @@ func _calcular_volante(delta: float) -> float:
 		seg_fwd = -global_transform.basis.z
 	var seg_der: Vector3 = Vector3(-seg_fwd.z, 0.0, seg_fwd.x)
 	
+	# Progreso a lo largo del trazado de pista (independiente de la rotación del carro)
+	var dist_p: float = plana(global_position, destino_base)
+	var hacia_tr: Vector3 = global_position - destino_base
+	hacia_tr.y = 0.0
+	var prog_tramo: float = hacia_tr.dot(seg_fwd)
+	
+	# Avanzar al siguiente waypoint si se alcanzó o si ya quedó atrás en la pista
+	if dist_p < distancia_llegada or (prog_tramo > 1.5 and dist_p < 14.0):
+		indice = (indice + 1) % ruta.size()
+		if indice == 0:
+			vueltas += 1
+			print(name, " completó vuelta ", vueltas)
+			_verificar_victoria_rival()
+		destino_base = ruta[indice]
+		idx_sig = (indice + 1) % ruta.size()
+		p_sig = ruta[idx_sig]
+		seg_fwd = (p_sig - destino_base).normalized()
+		if seg_fwd.length_squared() < 0.001:
+			seg_fwd = -global_transform.basis.z
+		seg_der = Vector3(-seg_fwd.z, 0.0, seg_fwd.x)
+	
+	# =================================================================
+	# CONTROL ANTI-SENTIDO CONTRARIO:
+	# El carro SIEMPRE debe avanzar en la dirección de la carrera (seg_fwd).
+	# Si por un choque o trompo quedó mirando hacia atrás (alineacion < 0.2),
+	# fuerza un giro correctivo inmediato hacia el sentido de la pista.
+	# =================================================================
+	var fwd_carro: Vector3 = -global_transform.basis.z
+	fwd_carro.y = 0.0
+	fwd_carro = fwd_carro.normalized()
+	var alineacion: float = fwd_carro.dot(seg_fwd)
+	if alineacion < 0.2:
+		var cross_y: float = fwd_carro.cross(seg_fwd).y
+		if absf(cross_y) < 0.05:
+			cross_y = -1.0 # Si está a 180° exactos, girar a la derecha
+		return clampf(cross_y * 3.0, -1.0, 1.0)
+	
 	# Suavizado del carril lateral (más ágil si hay urgencia de evasión)
 	var tasa_carril: float = 5.8 if _urgencia_evasion > 0.20 else 2.5
 	_desplazamiento_lateral = move_toward(_desplazamiento_lateral, _desplazamiento_objetivo, tasa_carril * delta)
 	
-	var punto_actual_carril: Vector3 = destino_base + seg_der * _desplazamiento_lateral
-	var punto_sig_carril: Vector3 = p_sig + seg_der * _desplazamiento_lateral
-	var destino_final: Vector3 = punto_actual_carril.lerp(punto_sig_carril, 0.35)
+	# Destino final con offset de carril
+	var destino_carril: Vector3 = destino_base + seg_der * _desplazamiento_lateral
 	
-	# Pure Pursuit: ángulo en espacio local
-	var hacia: Vector3 = destino_final - global_position
+	# =================================================================
+	# PATHFINDING CON NAVMESH (NavigationAgent3D)
+	# Si el NavMesh ya está horneado, el agente calcula el mejor camino
+	# rodeando muros y obstáculos automáticamente. Si aún no está listo,
+	# usa el Pure Pursuit clásico como fallback.
+	# =================================================================
+	var punto_objetivo: Vector3
+	
+	var nav_ok: bool = (
+		_nav_agent != null
+		and not _nav_agent.is_navigation_finished()
+		and NavigationServer3D.map_get_iteration_id(
+			_nav_agent.get_navigation_map()) > 0
+	)
+	
+	if nav_ok:
+		# Actualizar destino en el NavAgent solo si cambió (evita recalcular cada frame)
+		if _nav_agent.target_position.distance_squared_to(destino_carril) > 4.0:
+			_nav_agent.target_position = destino_carril
+		
+		# get_next_path_position() devuelve el SIGUIENTE nodo real del path NavMesh
+		# → el carro sigue una ruta que ya evita muros desde el origen
+		punto_objetivo = _nav_agent.get_next_path_position()
+	else:
+		# Fallback: Pure Pursuit directo al waypoint (mientras el NavMesh hornea)
+		var punto_actual_carril: Vector3 = destino_carril
+		var punto_sig_carril: Vector3 = p_sig + seg_der * _desplazamiento_lateral
+		punto_objetivo = punto_actual_carril.lerp(punto_sig_carril, 0.35)
+	
+	# Pure Pursuit: calcular ángulo de giro hacia el punto objetivo
+	var hacia: Vector3 = punto_objetivo - global_position
 	hacia.y = 0.0
 	var local: Vector3 = transform.basis.inverse() * hacia
 	var volante: float = clampf(-local.x / maxf(local.z, 2.0), -1.0, 1.0)
 	
-	# Inyección inmediata del sesgo de evasión sensorial
-	volante = clampf(volante + _sesgo_evasion_volante, -1.0, 1.0)
+	# Inyección inmediata del sesgo de evasión sensorial (frontal + lateral de muros)
+	# Con NavMesh activo se reduce el peso de los raycasts (el path ya evita paredes)
+	var peso_raycasts: float = 0.4 if nav_ok else 1.0
+	volante = clampf(volante + (_sesgo_evasion_volante + _empuje_lateral_muro) * peso_raycasts, -1.0, 1.0)
 	
 	# Embestida intencional si el jugador está rueda a rueda (solo si la pista está despejada)
 	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and _urgencia_evasion < 0.25:
@@ -458,113 +561,184 @@ func _verificar_victoria_rival() -> void:
 			partida.perder("¡%s cruzó la meta primero!" % name)
 
 ## ============================================================
-## SISTEMA DE EVASIÓN SENSORIAL
+## SISTEMA DE ESCAPE DE ATASCO / MANIOBRA DE REVERSA
 ## ============================================================
-## Proyecta 5 "bigotes" radiales frente al carro (centro, +L, -L, +LL, -LL).
-## Si algún bigote choca con obstáculo (cono, barrera, pista) calcula
-## hacia qué lado hay más espacio libre y sesga el volante en esa dirección.
-## También gestiona el rebase al jugador moviéndose al carril opuesto.
+## Si el rival choca contra un obstáculo o muro y su avance queda
+## bloqueado, activa la marcha atrás para retroceder, girar el morro
+## hacia el centro de la pista y retomar la carrera sin quedarse trabado.
+func _detectar_y_escapar_atasco(delta: float) -> void:
+	if reloj_impactado > 0.0 or _maniobra_reversa:
+		_tiempo_atascado = 0.0
+		return
+	
+	# Velocidad real horizontal del cuerpo
+	var vel_real: float = Vector2(velocity.x, velocity.z).length()
+	
+	# Si deberíamos ir rápido pero estamos prácticamente detenidos (bloqueados)
+	if velocidad_actual > 3.0 and vel_real < 1.0:
+		_tiempo_atascado += delta
+	else:
+		_tiempo_atascado = maxf(_tiempo_atascado - delta * 2.5, 0.0)
+	
+	# Si lleva más de 0.35s bloqueado contra un obstáculo/muro
+	if _tiempo_atascado > 0.35:
+		_maniobra_reversa = true
+		_timer_reversa = 0.38 # Breve despegue de 0.38s (~2.4m hacia atrás) sin dar media vuelta
+		
+		# Detectar de qué lado está el obstáculo/muro para girar alejándose de él
+		var origen: Vector3 = global_position + Vector3(0.0, 0.5, 0.0)
+		var der: Vector3 = global_transform.basis.x
+		var espacio := get_world_3d().direct_space_state
+		var hit_der := espacio.intersect_ray(PhysicsRayQueryParameters3D.create(origen, origen + der * 4.0, 1 | 2, [self]))
+		var hit_izq := espacio.intersect_ray(PhysicsRayQueryParameters3D.create(origen, origen - der * 4.0, 1 | 2, [self]))
+		
+		if not hit_izq.is_empty():
+			# Muro a la izquierda: al retroceder, girar a la izquierda para que el frente apunte a la derecha
+			_giro_reversa = 1.0
+			_desplazamiento_objetivo = 2.4
+		elif not hit_der.is_empty():
+			# Muro a la derecha: al retroceder, girar a la derecha para que el frente apunte a la izquierda
+			_giro_reversa = -1.0
+			_desplazamiento_objetivo = -2.4
+		else:
+			# Chocó de frente: alejarse del carril actual
+			_giro_reversa = 1.0 if _desplazamiento_lateral < 0.0 else -1.0
+			_desplazamiento_objetivo = -signf(_desplazamiento_lateral) * 2.4
+		
+		# Reducir velocidad actual para la transición
+		velocidad_actual = 2.0
+		print("[Rival ", name, "] ¡ATASCADO! Ejecutando marcha atrás para desatascarse.")
+
+## ============================================================
+## SISTEMA DE EVASIÓN SENSORIAL Y SELECCIÓN DE CAMINO LIBRE
+## ============================================================
+## Técnica de Steering de Pasillo Libre (Context-Based Navigation):
+## Lanza 7 sensores en abanico frontal (-45° a +45°) y 2 laterales (90°).
+## Evalúa qué lado tiene el paso despejado (conos, barreras, muros o jugador).
+## Si el jugador se mueve para tapar el camino ("amague"), el rival detecta
+## el nuevo pasillo libre y cambia de lado dinámicamente.
 func _escanear_entorno(delta: float) -> void:
 	_cooldown_rebase_lado = maxf(_cooldown_rebase_lado - delta, 0.0)
 	
-	# No esquivar mientras estamos en trompo o impactados
-	if reloj_impactado > 0.0:
+	if reloj_impactado > 0.0 or _maniobra_reversa:
 		_sesgo_evasion_volante = move_toward(_sesgo_evasion_volante, 0.0, 4.0 * delta)
 		_urgencia_evasion = move_toward(_urgencia_evasion, 0.0, 3.0 * delta)
+		_empuje_lateral_muro = move_toward(_empuje_lateral_muro, 0.0, 4.0 * delta)
 		return
 	
 	var origen: Vector3 = global_position + Vector3(0.0, 0.5, 0.0)
 	var fwd: Vector3 = -global_transform.basis.z
 	var der: Vector3 = global_transform.basis.x
 	
-	# Distancia de visión proporcional a la velocidad (mínimo 8m, máximo 20m)
-	var dist_vista: float = clampf(5.0 + velocidad_actual * 0.55, 8.0, 20.0)
+	# Distancia de visión adaptativa (mínimo 10m, máximo 25m)
+	var dist_vista: float = clampf(7.0 + velocidad_actual * 0.65, 10.0, 25.0)
 	
-	# Capas a detectar: capa 2 (obstáculos/barreras)
-	var capa_obstaculos: int = 2
-	var mask_escaneo: int = capa_obstaculos  # solo conos y barreras
+	# Capa 1: Pista y Jugador | Capa 2: Barreras y Conos | Capa 8: Rivales
+	var mask_escaneo: int = 1 | 2 | 8
+	var espacio := get_world_3d().direct_space_state
 	
-	# 5 bigotes: izquierda-lejano, izquierda, centro, derecha, derecha-lejano
-	# Positivo = empuja a la derecha (el carril opuesto libre)
-	# Negativo = empuja a la izquierda
-	var angulos: Array = [-0.55, -0.25, 0.0, 0.25, 0.55] # radianes
-	var pesos: Array   = [-1.0,  -0.6,  0.0,  0.6,  1.0] # peso de evasión
+	# 7 sensores en abanico: Izq Extrema, Izq Media, Izq Centro, Centro, Der Centro, Der Media, Der Extrema
+	var angulos: Array = [-0.75, -0.45, -0.20, 0.0, 0.20, 0.45, 0.75]
+	var clearance: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 	
-	var peligro_izq: float = 0.0
-	var peligro_der: float = 0.0
 	var peligro_max: float = 0.0
-	
-	var espacio = get_world_3d().direct_space_state
 	
 	for i in angulos.size():
 		var ang: float = angulos[i]
-		var dir_bigote: Vector3 = (fwd * cos(ang) + der * sin(ang)).normalized()
-		
-		var ray_params := PhysicsRayQueryParameters3D.create(
-			origen,
-			origen + dir_bigote * dist_vista,
-			mask_escaneo
-		)
+		var dir_rayo: Vector3 = (fwd * cos(ang) + der * sin(ang)).normalized()
+		var ray_params := PhysicsRayQueryParameters3D.create(origen, origen + dir_rayo * dist_vista, mask_escaneo)
 		ray_params.exclude = [self]
 		var hit: Dictionary = espacio.intersect_ray(ray_params)
 		
-		if hit.is_empty():
-			continue
-		
-		var dist_hit: float = (hit["position"] - origen).length()
-		# Urgencia: 1.0 justo delante, 0.0 en el límite de visión
-		var urgencia: float = 1.0 - clampf(dist_hit / dist_vista, 0.0, 1.0)
-		urgencia = urgencia * urgencia  # curva cuadrática: más urgente cuanto más cerca
-		
-		peligro_max = maxf(peligro_max, urgencia)
-		if pesos[i] < 0.0:   # bigote izquierdo detectó algo
-			peligro_izq = maxf(peligro_izq, urgencia * absf(float(pesos[i])))
-		elif pesos[i] > 0.0: # bigote derecho detectó algo
-			peligro_der = maxf(peligro_der, urgencia * float(pesos[i]))
+		if not hit.is_empty():
+			var normal_hit: Vector3 = hit.get("normal", Vector3.UP)
+			# Ignorar suelo horizontal (pista llana)
+			if normal_hit.y <= 0.65:
+				var dist_hit: float = (hit["position"] - origen).length()
+				var ratio: float = clampf(dist_hit / dist_vista, 0.0, 1.0)
+				clearance[i] = ratio
+				var urg: float = (1.0 - ratio) * (1.0 - ratio)
+				peligro_max = maxf(peligro_max, urg)
 	
-	# Calcular sesgo: si hay más peligro a la izquierda, girar derecha (+), y viceversa
+	# ---- BIGOTES LATERALES A 90°: Protección de bordes de pista ----
+	var dist_lateral: float = clampf(2.5 + velocidad_actual * 0.08, 2.5, 4.5)
+	var hit_lat_der := espacio.intersect_ray(PhysicsRayQueryParameters3D.create(origen, origen + der * dist_lateral, 1 | 2, [self]))
+	var hit_lat_izq := espacio.intersect_ray(PhysicsRayQueryParameters3D.create(origen, origen - der * dist_lateral, 1 | 2, [self]))
+	
+	var presion_izq: float = 0.0
+	var presion_der: float = 0.0
+	
+	if not hit_lat_izq.is_empty():
+		var n_i: Vector3 = hit_lat_izq.get("normal", Vector3.ZERO)
+		if n_i.y < 0.6:
+			var d: float = (hit_lat_izq["position"] - origen).length()
+			presion_izq = clampf(1.0 - d / dist_lateral, 0.0, 1.0)
+			# Muro a la izquierda: desplazar carril deseado hacia la derecha (+)
+			_desplazamiento_objetivo = clampf(_desplazamiento_objetivo + presion_izq * 3.5 * delta * 60.0, -5.0, 5.0)
+	
+	if not hit_lat_der.is_empty():
+		var n_d: Vector3 = hit_lat_der.get("normal", Vector3.ZERO)
+		if n_d.y < 0.6:
+			var d: float = (hit_lat_der["position"] - origen).length()
+			presion_der = clampf(1.0 - d / dist_lateral, 0.0, 1.0)
+			# Muro a la derecha: desplazar carril deseado hacia la izquierda (-)
+			_desplazamiento_objetivo = clampf(_desplazamiento_objetivo - presion_der * 3.5 * delta * 60.0, -5.0, 5.0)
+	
+	# Muro a la izq -> girar a la derecha (negativo). Muro a la der -> girar a la izquierda (positivo).
+	var empuje_muro_target: float = -(presion_izq - presion_der) * 0.85
+	_empuje_lateral_muro = move_toward(_empuje_lateral_muro, empuje_muro_target, 10.0 * delta)
+	# ---- FIN BIGOTES LATERALES ----
+	
+	# ---- EVALUACIÓN DE PASILLO LIBRE FRONTAL ----
+	var clearance_izq: float = (clearance[0] * 0.3 + clearance[1] * 0.4 + clearance[2] * 0.3)
+	var clearance_der: float = (clearance[4] * 0.3 + clearance[5] * 0.4 + clearance[6] * 0.3)
+	var clearance_centro: float = clearance[3]
+	
 	var nuevo_sesgo: float = 0.0
-	if peligro_izq > 0.05 or peligro_der > 0.05:
-		if peligro_izq > peligro_der:
-			nuevo_sesgo = peligro_izq * 0.9       # girar derecha
-		elif peligro_der > peligro_izq:
-			nuevo_sesgo = -peligro_der * 0.9      # girar izquierda
+	
+	# Si el centro está bloqueado o hay peligro significativo
+	if clearance_centro < 0.85 or peligro_max > 0.15:
+		if clearance_der > clearance_izq + 0.08:
+			# El pasillo derecho está más libre -> girar a la derecha (volante NEGATIVO)
+			nuevo_sesgo = -clampf((clearance_der - clearance_izq) * 1.6, 0.35, 1.0)
+			_desplazamiento_objetivo = clampf(_desplazamiento_objetivo + 2.5 * delta * 60.0, -5.0, 5.0)
+		elif clearance_izq > clearance_der + 0.08:
+			# El pasillo izquierdo está más libre -> girar a la izquierda (volante POSITIVO)
+			nuevo_sesgo = clampf((clearance_izq - clearance_der) * 1.6, 0.35, 1.0)
+			_desplazamiento_objetivo = clampf(_desplazamiento_objetivo - 2.5 * delta * 60.0, -5.0, 5.0)
 		else:
-			# Empate: usar lado preferido (alterna cada vez que se activa)
-			nuevo_sesgo = _lado_rebase_preferido * 0.5
+			# Empate: esquivar hacia el lado contrario a la posición relativa del carril
+			var lado_escape: float = -signf(_desplazamiento_lateral)
+			nuevo_sesgo = -lado_escape * 0.6
+	elif peligro_max < 0.05:
+		# Pista despejada: retornar suavemente al carril base asignado
+		var carril_base: float = 1.6 if ("Fenyr" in name or "1" in name) else -1.6
+		_desplazamiento_objetivo = move_toward(_desplazamiento_objetivo, carril_base, 1.5 * delta)
 	
-	# Si se detecta obstáculo también desplazar el carril
-	if peligro_max > 0.30:
-		var despl_objetivo: float = clampf(-nuevo_sesgo * 4.5, -5.5, 5.5)
-		# Solo actualizar si no estamos ya en ese carril
-		if absf(despl_objetivo - _desplazamiento_objetivo) > 0.5:
-			_desplazamiento_objetivo = despl_objetivo
-	elif peligro_max < 0.10:
-		# Pista despejada: volver gradualmente al carril base
-		_desplazamiento_objetivo = move_toward(_desplazamiento_objetivo, 
-			(1.2 if ("Fenyr" in name or "1" in name) else -1.2), 1.2 * delta)
+	var tasa_urg: float = lerp(5.0, 14.0, peligro_max)
+	var tasa_sg: float = lerp(4.0, 12.0, peligro_max)
+	_urgencia_evasion = move_toward(_urgencia_evasion, peligro_max, tasa_urg * delta)
+	_sesgo_evasion_volante = move_toward(_sesgo_evasion_volante, nuevo_sesgo, tasa_sg * delta)
 	
-	_urgencia_evasion = move_toward(_urgencia_evasion, peligro_max, 6.0 * delta)
-	_sesgo_evasion_volante = move_toward(_sesgo_evasion_volante, nuevo_sesgo, 5.0 * delta)
-	
-	# MANIOBRA DE REBASE AL JUGADOR
-	# Si el jugador está justo adelante, moverse al carril contrario para adelantarlo
-	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and _cooldown_rebase_lado <= 0.0:
+	# ---- DINÁMICA DE REBASE Y AMAGUES CON EL JUGADOR ----
+	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and not _maniobra_reversa:
 		var a_jug: Vector3 = jugador.global_position - global_position
 		a_jug.y = 0.0
 		var dist_jug: float = a_jug.length()
 		var local_jug: Vector3 = transform.basis.inverse() * a_jug
 		
-		# El jugador está justo delante (no muy lejos ni muy cerca)
-		if dist_jug < 20.0 and local_jug.z < -1.5 and local_jug.z > -16.0 and absf(local_jug.x) < 3.5:
-			# El lado libre es el contrario al lado donde está el jugador
-			var lado_jug_local: float = signf(local_jug.x) if absf(local_jug.x) > 0.3 else _lado_rebase_preferido
-			var carril_rebase: float = -lado_jug_local * randf_range(2.5, 4.5)
-			
-			if _urgencia_evasion < 0.25:  # solo rebasar si la pista está despejada
-				_desplazamiento_objetivo = clampf(carril_rebase, -5.5, 5.5)
-				_lado_rebase_preferido = -_lado_rebase_preferido  # alternar para la próxima
-				_cooldown_rebase_lado = randf_range(3.0, 6.0)   # esperar antes del próximo
+		# Si el jugador está al frente en trayectoria de colisión (< 22m)
+		if dist_jug < 22.0 and local_jug.z < -1.5 and local_jug.z > -20.0 and absf(local_jug.x) < 3.8:
+			# Si el jugador está cubriendo un lado, tomar inmediatamente el lado opuesto abierto
+			var lado_abierto_jug: float = -signf(local_jug.x) if absf(local_jug.x) > 0.4 else -signf(_desplazamiento_lateral)
+			if lado_abierto_jug == 0.0:
+				lado_abierto_jug = 1.0
+			_desplazamiento_objetivo = clampf(lado_abierto_jug * 3.2, -4.8, 4.8)
+		
+		# Si rueda rueda-a-rueda (< 6.5m de lado), mantener separación de seguridad lateral
+		elif dist_jug < 6.5 and absf(local_jug.x) > 1.4 and absf(local_jug.z) < 4.0:
+			var lado_alejarse: float = -signf(local_jug.x)
+			_desplazamiento_objetivo = clampf(_desplazamiento_objetivo + lado_alejarse * 2.0 * delta, -4.8, 4.8)
 
 func frenar_por_obstaculo(perdida_ms: float, tiempo_afectado: float = 0.8) -> void:
 	velocidad_actual = maxf(velocidad_actual - perdida_ms, 2.0)
