@@ -135,7 +135,7 @@ func adelante_en(s: float) -> Vector3:
 	return Vector3.UP.cross(der_en(s)).normalized()
 
 ## Calcula la distancia total recorrida de un carro en la carrera (vueltas + avance en pista)
-func progreso_carrera(pos: Vector3, vueltas_hechas: int) -> float:
+func progreso_carrera(pos: Vector3, vueltas_hechas: int, en_inicio_vuelta: bool = false) -> float:
 	var m := centro.size()
 	if m == 0 or largo <= 0.001:
 		return 0.0
@@ -150,8 +150,10 @@ func progreso_carrera(pos: Vector3, vueltas_hechas: int) -> float:
 			mejor_idx = i
 	var s_aprox: float = largo * (float(mejor_idx) / float(m))
 	var s_en_vuelta: float = fposmod(s_aprox - s_meta, largo)
-	# Si está en la parrilla de salida antes de cruzar la meta al inicio
-	if vueltas_hechas == 0 and (en_cuenta or _reloj < 15.0) and s_en_vuelta > largo * 0.6:
+	# Si acaba de iniciar la vuelta (o está detrás de la grilla de salida), evitar que s_en_vuelta salte al final de la vuelta anterior
+	if en_inicio_vuelta and s_en_vuelta > largo * 0.70:
+		s_en_vuelta -= largo
+	elif vueltas_hechas == 0 and (en_cuenta or _reloj < 15.0) and s_en_vuelta > largo * 0.6:
 		s_en_vuelta -= largo
 	return float(vueltas_hechas) * largo + s_en_vuelta
 

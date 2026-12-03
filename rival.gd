@@ -135,15 +135,20 @@ func _progreso_auto(auto: Node3D) -> float:
 	if not is_instance_valid(_pista_ref) or not ("progreso_carrera" in _pista_ref):
 		return 0.0
 	var v := 0
+	var en_inicio := false
 	if auto.is_in_group("jugador"):
 		if is_instance_valid(_partida_ref):
 			if auto.get("jugador_id") == 2 and "vueltas_p2" in _partida_ref:
 				v = int(_partida_ref.vueltas_p2)
 			elif "hechas" in _partida_ref:
 				v = int(_partida_ref.hechas)
+		if "siguiente_cp" in auto:
+			en_inicio = int(auto.siguiente_cp) == 0
 	elif "vueltas" in auto:
 		v = int(auto.vueltas)
-	return float(_pista_ref.progreso_carrera(auto.global_position, v))
+		if "indice" in auto:
+			en_inicio = int(auto.indice) <= 2
+	return float(_pista_ref.progreso_carrera(auto.global_position, v, en_inicio))
 
 func _buscar_jugador() -> void:
 	var jugadores: Array[Node] = get_tree().get_nodes_in_group("jugador")

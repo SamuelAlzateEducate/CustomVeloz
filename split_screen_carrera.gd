@@ -27,6 +27,21 @@ var _l2_rebufo: Label = null
 var _l2_cohete: Label = null
 var _pb2_nitro: ProgressBar = null
 
+# Panel de Posición y Minimapa P2
+var _panel2_pos: Panel = null
+var _l2_pos_numero: Label = null
+var _l2_pos_total: Label = null
+var _panel2_minimapa: Panel = null
+var _ctrl2_minimapa: Control = null
+var _mapa2_listo: bool = false
+var _min2_x: float = 0.0
+var _min2_z: float = 0.0
+var _escala2_mapa: float = 1.0
+var _offset2_mapa: Vector2 = Vector2.ZERO
+var _puntos2_mapa: PackedVector2Array = PackedVector2Array()
+var _meta2_p1: Vector2 = Vector2.ZERO
+var _meta2_p2: Vector2 = Vector2.ZERO
+
 func _ready() -> void:
 	if not ConfigJuego.dos_jugadores:
 		queue_free()
@@ -319,6 +334,78 @@ func _crear_hud_p2(root: Node) -> void:
 	l_ctrl.offset_bottom = -14
 	l_ctrl.text = "[FLECHAS] Conducir   [NUM 0 / M] Derrape   [NUM 1 / N] Turbo   [NUM 2 / B] Misil"
 
+	# --- Panel de Posición P2 (arriba a la derecha de la mitad inferior) ---
+	_panel2_pos = Panel.new()
+	_panel2_pos.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_panel2_pos.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_panel2_pos.offset_left = -170
+	_panel2_pos.offset_right = -20
+	_panel2_pos.offset_top = 368
+	_panel2_pos.offset_bottom = 414
+
+	var sb2_pos := StyleBoxFlat.new()
+	sb2_pos.bg_color = Color(0.04, 0.07, 0.12, 0.85)
+	sb2_pos.border_color = Color(1.0, 0.57, 0.0, 0.55)
+	sb2_pos.set_border_width_all(2)
+	sb2_pos.set_corner_radius_all(8)
+	_panel2_pos.add_theme_stylebox_override("panel", sb2_pos)
+	_hud_p2_cl.add_child(_panel2_pos)
+
+	var l2_pos_titulo := Label.new()
+	l2_pos_titulo.text = "POSICIÓN"
+	l2_pos_titulo.add_theme_font_size_override("font_size", 11)
+	l2_pos_titulo.add_theme_color_override("font_color", Color("#90CAF9"))
+	l2_pos_titulo.position = Vector2(14, 5)
+	_panel2_pos.add_child(l2_pos_titulo)
+
+	_l2_pos_numero = Label.new()
+	_l2_pos_numero.text = "2º"
+	_l2_pos_numero.add_theme_font_size_override("font_size", 28)
+	_l2_pos_numero.add_theme_color_override("font_color", Color("#00E5FF"))
+	_l2_pos_numero.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_l2_pos_numero.add_theme_constant_override("outline_size", 6)
+	_l2_pos_numero.position = Vector2(14, 16)
+	_panel2_pos.add_child(_l2_pos_numero)
+
+	_l2_pos_total = Label.new()
+	_l2_pos_total.text = "/ 3"
+	_l2_pos_total.add_theme_font_size_override("font_size", 15)
+	_l2_pos_total.add_theme_color_override("font_color", Color("#78909C"))
+	_l2_pos_total.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_l2_pos_total.add_theme_constant_override("outline_size", 4)
+	_l2_pos_total.position = Vector2(64, 26)
+	_panel2_pos.add_child(_l2_pos_total)
+
+	# --- Minimapa P2 (debajo del panel de posición en mitad inferior) ---
+	_panel2_minimapa = Panel.new()
+	_panel2_minimapa.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_panel2_minimapa.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_panel2_minimapa.offset_left = -170
+	_panel2_minimapa.offset_right = -20
+	_panel2_minimapa.offset_top = 420
+	_panel2_minimapa.offset_bottom = 542
+
+	var sb2_mapa := StyleBoxFlat.new()
+	sb2_mapa.bg_color = Color(0.04, 0.07, 0.12, 0.85)
+	sb2_mapa.border_color = Color(1.0, 0.57, 0.0, 0.50)
+	sb2_mapa.set_border_width_all(2)
+	sb2_mapa.set_corner_radius_all(8)
+	_panel2_minimapa.add_theme_stylebox_override("panel", sb2_mapa)
+	_hud_p2_cl.add_child(_panel2_minimapa)
+
+	var l2_mapa_titulo := Label.new()
+	l2_mapa_titulo.text = "CIRCUITO"
+	l2_mapa_titulo.add_theme_font_size_override("font_size", 11)
+	l2_mapa_titulo.add_theme_color_override("font_color", Color("#90CAF9"))
+	l2_mapa_titulo.position = Vector2(12, 5)
+	_panel2_minimapa.add_child(l2_mapa_titulo)
+
+	_ctrl2_minimapa = Control.new()
+	_ctrl2_minimapa.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ctrl2_minimapa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ctrl2_minimapa.draw.connect(_dibujar_minimapa_p2)
+	_panel2_minimapa.add_child(_ctrl2_minimapa)
+
 func _etiqueta(parent: Node, tam: int, color: Color) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", tam)
@@ -423,3 +510,147 @@ func _actualizar_hud_p2() -> void:
 			_l2_cohete.text = "MISIL [NUM 2 / B] x%d" % cohetes
 		else:
 			_l2_cohete.text = ""
+
+	# Minimapa P2
+	if not _mapa2_listo and pista and "centro" in pista and pista.centro.size() > 0:
+		_inicializar_minimapa_p2(pista)
+	if _ctrl2_minimapa and _mapa2_listo:
+		_ctrl2_minimapa.queue_redraw()
+
+	# Posición independiente de P2 en carrera
+	if pista and ("progreso_carrera" in pista):
+		var autos: Array = []
+		if is_instance_valid(_jugador1):
+			var v1: int = int(partida.hechas) if partida else 0
+			var ini1: bool = int(_jugador1.get("siguiente_cp")) == 0 if _jugador1.get("siguiente_cp") != null else false
+			autos.append({"nodo": _jugador1, "dist": pista.progreso_carrera(_jugador1.global_position, v1, ini1), "orden": 1})
+
+		var v2: int = int(partida.get("vueltas_p2")) if (partida and "vueltas_p2" in partida) else 0
+		var ini2: bool = int(_jugador2.get("siguiente_cp")) == 0 if _jugador2.get("siguiente_cp") != null else false
+		autos.append({"nodo": _jugador2, "dist": pista.progreso_carrera(_jugador2.global_position, v2, ini2), "orden": 2})
+
+		var rivales := get_tree().get_nodes_in_group("rival")
+		for idx_r in rivales.size():
+			var r: Node = rivales[idx_r]
+			if is_instance_valid(r) and (r is Node3D):
+				var vr: int = int(r.get("vueltas")) if r.get("vueltas") != null else 0
+				var inir: bool = int(r.get("indice")) <= 2 if r.get("indice") != null else false
+				autos.append({"nodo": r, "dist": pista.progreso_carrera((r as Node3D).global_position, vr, inir), "orden": 10 + idx_r})
+
+		autos.sort_custom(func(a, b):
+			if absf(float(a["dist"]) - float(b["dist"])) < 0.05:
+				return int(a["orden"]) < int(b["orden"])
+			return float(a["dist"]) > float(b["dist"])
+		)
+
+		var pos_p2 := 1
+		for i in autos.size():
+			if autos[i]["nodo"] == _jugador2:
+				pos_p2 = i + 1
+				break
+
+		if _l2_pos_numero:
+			if pos_p2 == 1:
+				_l2_pos_numero.text = "1º"
+				_l2_pos_numero.add_theme_color_override("font_color", Color("#FFD700"))
+			elif pos_p2 == 2:
+				_l2_pos_numero.text = "2º"
+				_l2_pos_numero.add_theme_color_override("font_color", Color("#00E5FF"))
+			elif pos_p2 == 3:
+				_l2_pos_numero.text = "3º"
+				_l2_pos_numero.add_theme_color_override("font_color", Color("#FF9100"))
+			else:
+				_l2_pos_numero.text = "%dº" % pos_p2
+				_l2_pos_numero.add_theme_color_override("font_color", Color("#B0BEC5"))
+		if _l2_pos_total:
+			_l2_pos_total.text = "/ %d" % maxi(autos.size(), 3)
+
+func _inicializar_minimapa_p2(pista: Node) -> void:
+	if not pista or not ("centro" in pista) or pista.centro.is_empty():
+		return
+	var min_x_val := INF
+	var max_x_val := -INF
+	var min_z_val := INF
+	var max_z_val := -INF
+	for p in pista.centro:
+		min_x_val = minf(min_x_val, p.x)
+		max_x_val = maxf(max_x_val, p.x)
+		min_z_val = minf(min_z_val, p.z)
+		max_z_val = maxf(max_z_val, p.z)
+	min_x_val -= 16.0
+	max_x_val += 16.0
+	min_z_val -= 16.0
+	max_z_val += 16.0
+	_min2_x = min_x_val
+	_min2_z = min_z_val
+	var ancho_mundo := max_x_val - min_x_val
+	var alto_mundo := max_z_val - min_z_val
+	if ancho_mundo <= 0.0 or alto_mundo <= 0.0:
+		return
+	var tam_c := _ctrl2_minimapa.size if _ctrl2_minimapa else Vector2.ZERO
+	if tam_c.x <= 10.0 or tam_c.y <= 10.0:
+		tam_c = _panel2_minimapa.size if _panel2_minimapa else Vector2(150, 122)
+	var pad_x := 10.0
+	var pad_top := 20.0
+	var pad_bot := 8.0
+	var area_w := maxf(10.0, tam_c.x - pad_x * 2.0)
+	var area_h := maxf(10.0, tam_c.y - pad_top - pad_bot)
+	_escala2_mapa = minf(area_w / ancho_mundo, area_h / alto_mundo)
+	_offset2_mapa = Vector2(
+		pad_x + (area_w - ancho_mundo * _escala2_mapa) * 0.5,
+		pad_top + (area_h - alto_mundo * _escala2_mapa) * 0.5
+	)
+	_puntos2_mapa.clear()
+	for p in pista.centro:
+		_puntos2_mapa.append(_mundo_a_minimapa_p2(p))
+	if _puntos2_mapa.size() > 1:
+		_puntos2_mapa.append(_puntos2_mapa[0])
+	var ancho_pista: float = pista.get("ancho") if pista.get("ancho") != null else 12.0
+	var s_m: float = pista.get("s_meta") if pista.get("s_meta") != null else 0.0
+	_meta2_p1 = _mundo_a_minimapa_p2(pista.pos_en(s_m) - pista.der_en(s_m) * (ancho_pista * 0.5))
+	_meta2_p2 = _mundo_a_minimapa_p2(pista.pos_en(s_m) + pista.der_en(s_m) * (ancho_pista * 0.5))
+	_mapa2_listo = true
+
+func _mundo_a_minimapa_p2(pos: Vector3) -> Vector2:
+	return Vector2(
+		_offset2_mapa.x + (pos.x - _min2_x) * _escala2_mapa,
+		_offset2_mapa.y + (pos.z - _min2_z) * _escala2_mapa
+	)
+
+func _dibujar_minimapa_p2() -> void:
+	if not _mapa2_listo or _puntos2_mapa.size() < 2 or not _ctrl2_minimapa:
+		return
+	_ctrl2_minimapa.draw_polyline(_puntos2_mapa, Color(0.14, 0.18, 0.26, 0.95), 7.0, true)
+	_ctrl2_minimapa.draw_polyline(_puntos2_mapa, Color(0.0, 0.85, 1.0, 0.75), 2.2, true)
+	if _meta2_p1 != Vector2.ZERO or _meta2_p2 != Vector2.ZERO:
+		_ctrl2_minimapa.draw_line(_meta2_p1, _meta2_p2, Color(1.0, 0.92, 0.2, 0.95), 2.5, true)
+
+	var rivales := get_tree().get_nodes_in_group("rival")
+	for idx in rivales.size():
+		var r: Node = rivales[idx]
+		if not is_instance_valid(r) or not (r is Node3D):
+			continue
+		var r_pos2d := _mundo_a_minimapa_p2((r as Node3D).global_position)
+		var col_rival: Color = Color("#FF1744") if idx == 0 else Color("#E040FB")
+		_ctrl2_minimapa.draw_circle(r_pos2d, 4.2, Color(0, 0, 0, 0.9))
+		_ctrl2_minimapa.draw_circle(r_pos2d, 3.2, col_rival)
+		_ctrl2_minimapa.draw_circle(r_pos2d, 1.1, Color(1, 1, 1, 0.9))
+
+	if is_instance_valid(_jugador1):
+		var j1_pos2d := _mundo_a_minimapa_p2(_jugador1.global_position)
+		_ctrl2_minimapa.draw_circle(j1_pos2d, 4.8, Color(0, 0, 0, 0.9))
+		_ctrl2_minimapa.draw_circle(j1_pos2d, 3.6, Color("#00E676"))
+		_ctrl2_minimapa.draw_circle(j1_pos2d, 1.4, Color(1, 1, 1, 1.0))
+
+	if is_instance_valid(_jugador2):
+		var j2_pos2d := _mundo_a_minimapa_p2(_jugador2.global_position)
+		var t := Time.get_ticks_msec() * 0.006
+		var pulso := (sin(t) + 1.0) * 0.5
+		_ctrl2_minimapa.draw_arc(j2_pos2d, 6.2 + pulso * 2.2, 0.0, TAU, 16, Color(1.0, 0.57, 0.0, 0.5 * (1.0 - pulso * 0.5)), 1.5, true)
+		_ctrl2_minimapa.draw_circle(j2_pos2d, 5.2, Color(0, 0, 0, 0.9))
+		_ctrl2_minimapa.draw_circle(j2_pos2d, 3.8, Color("#FF9100"))
+		_ctrl2_minimapa.draw_circle(j2_pos2d, 1.6, Color(1, 1, 1, 1.0))
+		var fwd := -_jugador2.global_transform.basis.z
+		var fwd_2d := Vector2(fwd.x, fwd.z).normalized()
+		if fwd_2d.length_squared() > 0.01:
+			_ctrl2_minimapa.draw_line(j2_pos2d, j2_pos2d + fwd_2d * 7.5, Color(1, 1, 1, 0.95), 2.0, true)

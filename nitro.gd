@@ -29,6 +29,9 @@ var _luz_trasera: OmniLight3D
 var _calor := 0.0 # 0 a 1: se calienta (azul -> rojo) mientras el turbo está activo
 var _chispas: Array[CPUParticles3D] = []
 var _estela: MeshInstance3D
+var _escape_x := 0.375
+var _escape_y := 0.24
+var _escape_z := 1.89
 
 @onready var pj := get_parent()
 
@@ -42,18 +45,38 @@ func _ready() -> void:
 	if llama_visible:
 		_crear_llamas()
 
+func _detectar_escapes() -> void:
+	# Posición real de los tubos de escape según el modelo 3D del carro (Rally vs Fenyr)
+	var es_fenyr := false
+	if is_instance_valid(pj):
+		var mod: Node = pj.get_node_or_null("Modelo")
+		if not is_instance_valid(mod) and "modelo_nodo" in pj:
+			mod = pj.get("modelo_nodo")
+		if is_instance_valid(mod):
+			if "fenyr" in mod.scene_file_path.to_lower() or mod.find_child("*fenyr*", true, false) != null:
+				es_fenyr = true
+	if es_fenyr:
+		_escape_x = 0.46
+		_escape_y = 0.43
+		_escape_z = 2.08
+	else:
+		_escape_x = 0.375
+		_escape_y = 0.24
+		_escape_z = 1.89
+
 func _crear_llamas() -> void:
+	_detectar_escapes()
 	_mat_llama = StandardMaterial3D.new()
 	_mat_llama.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_llama.emission_enabled = true
 	_mat_llama.albedo_color = color_llama_bajo
 	_mat_llama.emission = color_llama_bajo
 	_mat_llama.emission_energy_multiplier = 0.0
-	for x in [-0.45, 0.45]:
+	for x in [-_escape_x, _escape_x]:
 		var m := MeshInstance3D.new()
 		var cono := CylinderMesh.new()
 		cono.top_radius = 0.0
-		cono.bottom_radius = 0.16
+		cono.bottom_radius = 0.10
 		cono.height = 1.0
 		cono.radial_segments = 8
 		m.mesh = cono
@@ -64,16 +87,16 @@ func _crear_llamas() -> void:
 		_llamas.append(m)
 		# el cilindro apunta en Y: se gira para que la punta quede hacia atrás (+Z)
 		m.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		m.position = Vector3(x, 0.55, 2.5)
+		m.position = Vector3(x, _escape_y, _escape_z)
 	_luz_trasera = OmniLight3D.new()
 	_luz_trasera.name = "LuzTraseraTurbo"
 	_luz_trasera.omni_range = 9.0
 	_luz_trasera.light_energy = 0.0
-	_luz_trasera.position = Vector3(0.0, 0.8, 3.0)
+	_luz_trasera.position = Vector3(0.0, _escape_y + 0.18, _escape_z + 0.5)
 	pj.add_child.call_deferred(_luz_trasera)
 
-	# Chispas estilo Burnout para cada escape
-	for x in [-0.38, 0.38]:
+	# Chispas estilo Burnout alineadas exactamente con cada tubo de escape
+	for x in [-_escape_x, _escape_x]:
 		var p := CPUParticles3D.new()
 		p.name = "ChispasTurbo"
 		p.emitting = false
@@ -82,13 +105,13 @@ func _crear_llamas() -> void:
 		p.lifetime = 0.35
 		p.explosiveness = 0.0
 		p.randomness = 0.3
-		p.direction = Vector3(0.0, 0.15, 1.0) # Hacia atrás del carro
-		p.spread = 15.0
+		p.direction = Vector3(0.0, 0.08, 1.0) # Hacia atrás del carro
+		p.spread = 14.0
 		p.gravity = Vector3(0.0, -3.5, 0.0)
 		p.initial_velocity_min = 14.0
 		p.initial_velocity_max = 26.0
 		p.scale_amount_min = 0.06
-		p.scale_amount_max = 0.16
+		p.scale_amount_max = 0.15
 		var mat_p := StandardMaterial3D.new()
 		mat_p.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat_p.albedo_color = Color(1.0, 0.8, 0.2)
@@ -96,10 +119,10 @@ func _crear_llamas() -> void:
 		mat_p.emission = Color(1.0, 0.6, 0.1)
 		mat_p.emission_energy_multiplier = 3.5
 		var quad := QuadMesh.new()
-		quad.size = Vector2(0.12, 0.12)
+		quad.size = Vector2(0.11, 0.11)
 		quad.material = mat_p
 		p.mesh = quad
-		p.position = Vector3(x, 0.58, 1.82)
+		p.position = Vector3(x, _escape_y, _escape_z)
 		pj.add_child.call_deferred(p)
 		_chispas.append(p)
 	
@@ -124,7 +147,7 @@ func _actualizar_llamas(delta: float) -> void:
 			continue
 		m.visible = encendido
 		m.scale = Vector3(1.0, largo, 1.0)
-		m.position.z = 2.45 + largo * 0.5
+		m.position.z = _escape_z + largo * 0.5
 	if is_instance_valid(_luz_trasera):
 		_luz_trasera.light_color = c
 		_luz_trasera.light_energy = (1.0 + 7.0 * _calor) if encendido else 0.0

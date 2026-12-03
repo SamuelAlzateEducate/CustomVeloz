@@ -299,11 +299,11 @@ func _ready() -> void:
 		var mitad_y := 360.0
 		l_vuelta.text = "J1: VUELTA 1 / 3"
 		
-		# Adaptar minimapa y posición para pantalla dividida
-		panel_pos.offset_top = 10
-		panel_pos.offset_bottom = 58
-		panel_minimapa.offset_top = 64
-		panel_minimapa.offset_bottom = 226
+		# Adaptar minimapa y posición para pantalla dividida (mitad superior)
+		panel_pos.offset_top = 8
+		panel_pos.offset_bottom = 54
+		panel_minimapa.offset_top = 60
+		panel_minimapa.offset_bottom = 198
 		
 		l_vel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		l_vel.offset_left = -260
@@ -330,6 +330,12 @@ func _ready() -> void:
 		l_aleron.offset_right = -24
 		l_aleron.offset_top = mitad_y - 120
 		l_aleron.offset_bottom = mitad_y - 100
+
+		l_rebufo.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		l_rebufo.offset_left = -260
+		l_rebufo.offset_right = -24
+		l_rebufo.offset_top = mitad_y - 148
+		l_rebufo.offset_bottom = mitad_y - 124
 		
 		panel_volumen.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		panel_volumen.grow_vertical = Control.GROW_DIRECTION_END
@@ -351,10 +357,18 @@ func _ready() -> void:
 		l_cuenta.offset_top = 60
 		l_cuenta.add_theme_font_size_override("font_size", 72)
 
+func _obtener_jugador_por_id(jid: int) -> Node3D:
+	for j in get_tree().get_nodes_in_group("jugador"):
+		if is_instance_valid(j) and (j is Node3D):
+			var id_val: Variant = j.get("jugador_id")
+			if (id_val == null and jid == 1) or int(id_val) == jid:
+				return j as Node3D
+	return get_tree().get_first_node_in_group("jugador") as Node3D
+
 func _process(_delta: float) -> void:
 	var partida := get_tree().get_first_node_in_group("partida")
 	var pista := get_tree().get_first_node_in_group("pista")
-	var jugador := get_tree().get_first_node_in_group("jugador")
+	var jugador := _obtener_jugador_por_id(1)
 	
 	if partida:
 		var v := mini(int(partida.hechas) + 1, int(partida.metas))
@@ -452,29 +466,36 @@ func _process(_delta: float) -> void:
 	if ctrl_minimapa and _mapa_listo:
 		ctrl_minimapa.queue_redraw()
 
-	# Calcular Posición en Carrera en tiempo real
+	# Calcular Posición en Carrera en tiempo real (J1)
 	if pista and jugador and is_instance_valid(jugador) and ("progreso_carrera" in pista):
 		var autos: Array = []
 		var v_j: int = int(partida.hechas) if partida else 0
-		var dist_j: float = pista.progreso_carrera(jugador.global_position, v_j)
-		autos.append({"nodo": jugador, "dist": dist_j})
+		var ini_j: bool = int(jugador.get("siguiente_cp")) == 0 if jugador.get("siguiente_cp") != null else false
+		var dist_j: float = pista.progreso_carrera(jugador.global_position, v_j, ini_j)
+		autos.append({"nodo": jugador, "dist": dist_j, "orden": 1})
 		
 		var rivales := get_tree().get_nodes_in_group("rival")
-		for r in rivales:
+		for idx_r in rivales.size():
+			var r: Node = rivales[idx_r]
 			if is_instance_valid(r) and (r is Node3D):
 				var v_r: int = int(r.get("vueltas")) if r.get("vueltas") != null else 0
-				var dist_r: float = pista.progreso_carrera((r as Node3D).global_position, v_r)
-				autos.append({"nodo": r, "dist": dist_r})
+				var ini_r: bool = int(r.get("indice")) <= 2 if r.get("indice") != null else false
+				var dist_r: float = pista.progreso_carrera((r as Node3D).global_position, v_r, ini_r)
+				autos.append({"nodo": r, "dist": dist_r, "orden": 10 + idx_r})
 		
 		if ConfigJuego.dos_jugadores:
-			var jugs := get_tree().get_nodes_in_group("jugador")
-			for j in jugs:
-				if j != jugador and is_instance_valid(j) and (j is Node3D):
-					var v_j2: int = int(partida.get("vueltas_p2")) if (partida and "vueltas_p2" in partida) else 0
-					var dist_j2: float = pista.progreso_carrera((j as Node3D).global_position, v_j2)
-					autos.append({"nodo": j, "dist": dist_j2})
+			var j2 := _obtener_jugador_por_id(2)
+			if is_instance_valid(j2) and j2 != jugador:
+				var v_j2: int = int(partida.get("vueltas_p2")) if (partida and "vueltas_p2" in partida) else 0
+				var ini_j2: bool = int(j2.get("siguiente_cp")) == 0 if j2.get("siguiente_cp") != null else false
+				var dist_j2: float = pista.progreso_carrera(j2.global_position, v_j2, ini_j2)
+				autos.append({"nodo": j2, "dist": dist_j2, "orden": 2})
 		
-		autos.sort_custom(func(a, b): return a["dist"] > b["dist"])
+		autos.sort_custom(func(a, b):
+			if absf(float(a["dist"]) - float(b["dist"])) < 0.05:
+				return int(a["orden"]) < int(b["orden"])
+			return float(a["dist"]) > float(b["dist"])
+		)
 		
 		var pos_actual := 1
 		for i in autos.size():
@@ -600,15 +621,15 @@ func _dibujar_minimapa() -> void:
 
 	# 5. Jugador 2 (si modo 2 jugadores está activo)
 	if ConfigJuego.dos_jugadores:
-		var jugadores := get_tree().get_nodes_in_group("jugador")
-		if jugadores.size() > 1 and is_instance_valid(jugadores[1]) and (jugadores[1] is Node3D):
-			var j2_pos2d := _mundo_a_minimapa((jugadores[1] as Node3D).global_position)
+		var j2 := _obtener_jugador_por_id(2)
+		if is_instance_valid(j2):
+			var j2_pos2d := _mundo_a_minimapa(j2.global_position)
 			ctrl_minimapa.draw_circle(j2_pos2d, 5.0, Color(0, 0, 0, 0.9))
 			ctrl_minimapa.draw_circle(j2_pos2d, 3.8, Color("#FF9100")) # Naranja J2
 			ctrl_minimapa.draw_circle(j2_pos2d, 1.5, Color(1, 1, 1, 1.0))
 
-	# 6. Jugador Principal (Verde neón destacado con pulso y flecha de dirección)
-	var jugador := get_tree().get_first_node_in_group("jugador") as Node3D
+	# 6. Jugador Principal J1 (Verde neón destacado con pulso y flecha de dirección)
+	var jugador := _obtener_jugador_por_id(1)
 	if is_instance_valid(jugador):
 		var j_pos2d := _mundo_a_minimapa(jugador.global_position)
 		var t := Time.get_ticks_msec() * 0.006

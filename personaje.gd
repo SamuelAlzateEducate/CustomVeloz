@@ -1062,15 +1062,20 @@ func _progreso_auto_en_pista(auto: Node3D) -> float:
 	if not is_instance_valid(_pista_ref) or not ("progreso_carrera" in _pista_ref):
 		return 0.0
 	var vueltas_auto := 0
+	var en_inicio := false
 	if auto.is_in_group("jugador"):
 		if is_instance_valid(_partida_ref):
 			if auto.get("jugador_id") == 2 and "vueltas_p2" in _partida_ref:
 				vueltas_auto = int(_partida_ref.vueltas_p2)
 			elif "hechas" in _partida_ref:
 				vueltas_auto = int(_partida_ref.hechas)
+		if "siguiente_cp" in auto:
+			en_inicio = int(auto.siguiente_cp) == 0
 	elif "vueltas" in auto:
 		vueltas_auto = int(auto.vueltas)
-	return float(_pista_ref.progreso_carrera(auto.global_position, vueltas_auto))
+		if "indice" in auto:
+			en_inicio = int(auto.indice) <= 2
+	return float(_pista_ref.progreso_carrera(auto.global_position, vueltas_auto, en_inicio))
 
 # En modo 2 jugadores, quien va rezagado recibe impulso de persecución y recarga progresiva de turbo
 func _actualizar_persecucion_2j(delta: float) -> void:
