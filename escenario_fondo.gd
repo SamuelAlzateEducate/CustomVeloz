@@ -390,10 +390,35 @@ func _construir_macro_pavimento_urbano() -> void:
 			var x1 := min_x + float(ix + 1) * paso
 			var z0 := min_z + float(iz) * paso
 			var z1 := min_z + float(iz + 1) * paso
-			_agregar_quad_plano(v_pav, n_pav, Vector3(x0, -0.05, z0), Vector3(x1, -0.05, z0), Vector3(x1, -0.05, z1), Vector3(x0, -0.05, z1))
+			_agregar_quad_plano(v_pav, n_pav, Vector3(x0, -0.25, z0), Vector3(x1, -0.25, z0), Vector3(x1, -0.25, z1), Vector3(x0, -0.25, z1))
 
 	if v_pav.size() > 0:
 		add_child(_crear_malla(v_pav, n_pav, mat_pav))
+
+# Calcula el ancho seguro de vereda para que nunca invada otro tramo ni la recta de meta
+func _ancho_acera_seguro(seg_idx: int, c_i: Vector3, d_i: Vector3, lado: float, ancho_max: float, mitad_asfalto: float) -> float:
+	# En puentes o tramos elevados solo generamos un arcén compacto, no una losa gigante flotante
+	if c_i.y >= 1.2:
+		return mitad_asfalto + 2.2
+	var m: int = _pista.centro.size()
+	var margen_pista := mitad_asfalto + 3.0
+	var dist := mitad_asfalto + 2.5
+	var seguro := mitad_asfalto + 1.5
+	while dist <= ancho_max:
+		var pt := c_i + d_i * (dist * lado)
+		var choca := false
+		for k in range(m):
+			if abs(seg_idx - k) <= 4 or abs(seg_idx - k) >= m - 4:
+				continue
+			var ck: Vector3 = _pista.centro[k]
+			if Vector2(pt.x - ck.x, pt.z - ck.z).length() < margen_pista:
+				choca = true
+				break
+		if choca:
+			break
+		seguro = dist
+		dist += 2.5
+	return seguro
 
 # ------------------------------------------------------------------ 5. Plataforma Urbana (Veredas Continuas / Sin Vacío)
 func _construir_plataforma_urbana() -> void:
@@ -419,8 +444,17 @@ func _construir_plataforma_urbana() -> void:
 	var n_bord := PackedVector3Array()
 
 	var mitad_asfalto: float = _pista.ancho * 0.5
-	var ancho_acera: float = 85.0 # 85 metros de plataforma urbana continua a cada lado
+	var ancho_acera: float = 48.0 # Máximo lateral sobre el valle urbano (recortado automáticamente si hay otro tramo cerca)
 	var alto_bordillo: float = 0.15 # 15cm sobre el asfalto
+
+	# Precalcular ancho seguro por vértice para que i y j compartan exactamente el mismo borde exterior
+	var anchos_izq: Array[float] = []
+	var anchos_der: Array[float] = []
+	anchos_izq.resize(m)
+	anchos_der.resize(m)
+	for i in range(m):
+		anchos_izq[i] = _ancho_acera_seguro(i, _pista.centro[i], _pista.derecha[i], -1.0, ancho_acera, mitad_asfalto)
+		anchos_der[i] = _ancho_acera_seguro(i, _pista.centro[i], _pista.derecha[i], 1.0, ancho_acera, mitad_asfalto)
 
 	for i in range(m):
 		var j := (i + 1) % m
@@ -447,9 +481,11 @@ func _construir_plataforma_urbana() -> void:
 			else:
 				_agregar_quad_plano(v_bord, n_bord, b_bot_j, b_top_j, b_top_i, b_bot_i)
 
-			# Extremo exterior de la acera (hacia las fachadas de los edificios)
-			var e_i := Vector3(c_i.x + d_i.x * ancho_acera * lado, y_base_i, c_i.z + d_i.z * ancho_acera * lado)
-			var e_j := Vector3(c_j.x + d_j.x * ancho_acera * lado, y_base_j, c_j.z + d_j.z * ancho_acera * lado)
+			# Extremo exterior de la acera (recortado para no cruzar sobre la pista)
+			var w_i: float = anchos_der[i] if lado > 0.0 else anchos_izq[i]
+			var w_j: float = anchos_der[j] if lado > 0.0 else anchos_izq[j]
+			var e_i := Vector3(c_i.x + d_i.x * w_i * lado, y_base_i, c_i.z + d_i.z * w_i * lado)
+			var e_j := Vector3(c_j.x + d_j.x * w_j * lado, y_base_j, c_j.z + d_j.z * w_j * lado)
 
 			# Superficie horizontal pavimentada de la acera
 			if lado > 0.0:
@@ -797,13 +833,13 @@ func _construir_publico() -> void:
 	var mms: Array[MultiMesh] = []
 	var mmis: Array[MultiMeshInstance3D] = []
 	var meshes: Array[Mesh] = [m_arriba, m_aplauso, m_mira, m_salto]
+	var transforms_pose: Array = [[], [], [], []]
 
 	var cantidad_por_pose := 50
 	for idx in range(4):
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = meshes[idx]
-		mm.instance_count = cantidad_por_pose
 		mms.append(mm)
 
 		var mmi := MultiMeshInstance3D.new()
@@ -818,8 +854,6 @@ func _construir_publico() -> void:
 	var mitad_pista: float = (_pista.ancho * 0.5) if "ancho" in _pista else 7.0
 	var largo_pista: float = _pista.largo if "largo" in _pista else 1500.0
 	var s_meta: float = _pista.s_meta if "s_meta" in _pista else 0.0
-
-	var conteo := [0, 0, 0, 0]
 
 	# Distribución de ~200 espectadores:
 	# Concentrados en recta principal de meta y curvas amplias urbanas
@@ -839,7 +873,7 @@ func _construir_publico() -> void:
 	var total_puntos := puntos_s.size()
 	for i in range(total_puntos):
 		var pose_idx := i % 4
-		if conteo[pose_idx] >= cantidad_por_pose:
+		if transforms_pose[pose_idx].size() >= cantidad_por_pose:
 			continue
 
 		var s: float = puntos_s[i]
@@ -866,9 +900,14 @@ func _construir_publico() -> void:
 		var ang_var := (r_dist - 0.5) * 0.35
 		var basis_esp := Basis.looking_at(-hacia_p, Vector3.UP).rotated(Vector3.UP, ang_var)
 		var t := Transform3D(basis_esp, pos_esp)
+		transforms_pose[pose_idx].append(t)
 
-		mms[pose_idx].set_instance_transform(conteo[pose_idx], t)
-		conteo[pose_idx] += 1
+	# Asignar solo los transforms realmente usados para no dejar instancias en (0, 0, 0) sobre la meta
+	for idx in range(4):
+		var lista: Array = transforms_pose[idx]
+		mms[idx].instance_count = lista.size()
+		for k in range(lista.size()):
+			mms[idx].set_instance_transform(k, lista[k])
 
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():

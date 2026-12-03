@@ -110,8 +110,12 @@ var en_rebufo: bool = false
 var tiempo_rebufo: float = 0.0
 var impulso_rebase: float = 0.0
 var multiplicador_rebufo: float = 1.0
+var multiplicador_persecucion: float = 1.0
+var bonus_persecucion_pct: int = 0
 var _snd_rebufo: AudioStreamPlayer = null
 var _cooldown_snd_rebufo: float = 0.0
+var _pista_ref: Node = null
+var _partida_ref: Node = null
 
 # ---- Estado del derrape realista ----
 var freno_mano_activo: bool = false   # true mientras se mantiene espacio (con velocidad suficiente)
@@ -221,6 +225,7 @@ func _physics_process(delta):
 	_actualizar_mejoras(delta)
 	_actualizar_cohete(delta)
 	_actualizar_rebufo(delta)
+	_actualizar_persecucion_2j(delta)
 	# Trompo de impacto: si está siendo impactado bloquear controles
 	if _impacto_t > 0.0:
 		_impacto_t = maxf(0.0, _impacto_t - delta)
@@ -278,7 +283,7 @@ func _physics_process(delta):
 	
 	quiere_nitro = tecla_nitro
 	corre = tecla_nitro and nitro_ok
-	var speed_max: float = (speed_correr if corre else speed_caminar) * multiplicador * multiplicador_rebufo
+	var speed_max: float = (speed_correr if corre else speed_caminar) * multiplicador * multiplicador_rebufo * multiplicador_persecucion
 	
 	# Control de estado de derrape activo (Mecánica de rally arcade / Freno de mano)
 	var puede_derrapar := rapidez_actual >= velocidad_min_derrape and is_on_floor()
@@ -353,7 +358,7 @@ func _physics_process(delta):
 	angulo_ruedas_actual = lerpf(angulo_ruedas_actual, angulo_obj, clampf(suavizado_volante_retorno * delta, 0.0, 1.0))
 	
 	# 3. ACELERACIÓN, FRENADO Y MARCHA ATRÁS (Con freno de mano funcional en recta y curva)
-	var tasa_acel = (speed_max / maxf(tiempo_arranque, 0.05)) * (1.35 if (en_rebufo or impulso_rebase > 0.0) else 1.0)
+	var tasa_acel = (speed_max / maxf(tiempo_arranque, 0.05)) * (1.35 if (en_rebufo or impulso_rebase > 0.0) else 1.0) * multiplicador_persecucion
 	if esta_derrapando and is_on_floor():
 		# Freno de mano: ya NO frena en seco. En derrape el carro conserva su impulso y la rapidez la resuelve la sección 6 (momentum + fricción de los neumáticos)
 		pass
@@ -827,10 +832,11 @@ func _disparar_cohete() -> void:
 		return
 	cohetes_cargados -= 1
 
-	# Crear proyectil en la posición frontal del carro
+	# Crear proyectil en la posición frontal del carro (dentro de la escena actual)
+	var contenedor: Node = get_tree().current_scene if get_tree().current_scene else get_tree().root
 	var p = COHETE_SCN.instantiate()
 	p.inicializar(self)
-	get_tree().root.add_child(p)
+	contenedor.add_child(p)
 
 	# Posicionar en el morro/techo, apuntando hacia adelante del carro
 	p.global_transform = global_transform
@@ -843,7 +849,7 @@ func _disparar_cohete() -> void:
 		snd.stream = load(snd_path)
 		snd.volume_db = 2.0
 		snd.max_distance = 60.0
-		get_tree().root.add_child(snd)
+		contenedor.add_child(snd)
 		snd.global_position = global_position
 		snd.play()
 		snd.finished.connect(snd.queue_free)
@@ -1026,6 +1032,54 @@ func _actualizar_rebufo(delta: float) -> void:
 		multiplicador_rebufo = 1.15
 	else:
 		multiplicador_rebufo = 1.0
+
+func _progreso_auto_en_pista(auto: Node3D) -> float:
+	if not is_instance_valid(_pista_ref) or not ("progreso_carrera" in _pista_ref):
+		return 0.0
+	var vueltas_auto := 0
+	if auto.is_in_group("jugador"):
+		if is_instance_valid(_partida_ref):
+			if auto.get("jugador_id") == 2 and "vueltas_p2" in _partida_ref:
+				vueltas_auto = int(_partida_ref.vueltas_p2)
+			elif "hechas" in _partida_ref:
+				vueltas_auto = int(_partida_ref.hechas)
+	elif "vueltas" in auto:
+		vueltas_auto = int(auto.vueltas)
+	return float(_pista_ref.progreso_carrera(auto.global_position, vueltas_auto))
+
+# En modo 2 jugadores, quien va rezagado recibe impulso de persecución y recarga progresiva de turbo
+func _actualizar_persecucion_2j(delta: float) -> void:
+	if not ConfigJuego.dos_jugadores:
+		multiplicador_persecucion = 1.0
+		bonus_persecucion_pct = 0
+		return
+	if not is_instance_valid(_pista_ref):
+		_pista_ref = get_tree().get_first_node_in_group("pista")
+	if not is_instance_valid(_partida_ref):
+		_partida_ref = get_tree().get_first_node_in_group("partida")
+	if not is_instance_valid(_pista_ref) or not ("progreso_carrera" in _pista_ref):
+		return
+
+	var mi_prog := _progreso_auto_en_pista(self)
+	var max_prog := mi_prog
+	for auto in get_tree().get_nodes_in_group("jugador") + get_tree().get_nodes_in_group("rival"):
+		if auto == self or not is_instance_valid(auto) or not (auto is Node3D) or not auto.is_inside_tree():
+			continue
+		max_prog = maxf(max_prog, _progreso_auto_en_pista(auto as Node3D))
+
+	var rezago := max_prog - mi_prog
+	if rezago > 12.0:
+		var f := clampf((rezago - 12.0) / 85.0, 0.0, 1.0)
+		var obj := lerpf(1.04, 1.24, f)
+		multiplicador_persecucion = lerpf(multiplicador_persecucion, obj, 1.0 - exp(-3.0 * delta))
+		if rezago > 25.0 and has_node("Nitro"):
+			var n := get_node("Nitro")
+			if not n.activo and n.has_method("recargar_nitro"):
+				var tasa_turbo := lerpf(0.05, 0.12, clampf((rezago - 25.0) / 70.0, 0.0, 1.0))
+				n.recargar_nitro(tasa_turbo * delta)
+	else:
+		multiplicador_persecucion = lerpf(multiplicador_persecucion, 1.0, 1.0 - exp(-4.0 * delta))
+	bonus_persecucion_pct = int(round((multiplicador_persecucion - 1.0) * 100.0))
 
 # ---------------- Prueba automática ----------------
 var _cuadro = 0

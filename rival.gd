@@ -23,7 +23,7 @@ enum Estado { CORRER, REBASAR, EMPUJAR, TURBO, IMPACTADO, LENTO, REVERSA }
 @export var aceleracion: float = 8.5          # m/s²
 @export var velocidad_giro: float = 3.4       # rad/s de velocidad angular
 @export var distancia_llegada: float = 5.0    # metros para avanzar al próximo waypoint
-@export var agresividad: float = 0.75         # 0.0 a 1.0 (nivel de hostilidad y empuje)
+@export var agresividad: float = 1.0         # 0.0 a 1.0 (nivel de hostilidad y empuje)
 
 # --- Tiempos y Castigos (compatibilidad) ---
 @export var radio_onda: float = 5.0
@@ -83,8 +83,10 @@ var _llamas_turbo: Array[MeshInstance3D] = []
 var _luz_turbo: OmniLight3D = null
 var _modelo: Node3D = null
 
-# --- Jugador Objetivo ---
+# --- Jugador Objetivo y Referencias de Pista ---
 var jugador: Node3D = null
+var _pista_ref: Node = null
+var _partida_ref: Node = null
 
 func _ready() -> void:
 	add_to_group("rival")
@@ -105,8 +107,8 @@ func _ready() -> void:
 		_desplazamiento_lateral = -1.2
 	_desplazamiento_objetivo = _desplazamiento_lateral
 	
-	_timer_misil = randf_range(12.0, 22.0)
-	_timer_turbo = randf_range(7.0, 16.0)
+	_timer_misil = randf_range(7.0, 14.0)
+	_timer_turbo = randf_range(4.5, 10.0)
 	
 	# --- NavigationAgent3D: pathfinding real que rodea muros ---
 	_nav_agent = NavigationAgent3D.new()
@@ -121,19 +123,49 @@ func _ready() -> void:
 	_nav_agent.avoidance_mask  = 8
 	add_child(_nav_agent)
 
+func _progreso_auto(auto: Node3D) -> float:
+	if not is_instance_valid(_pista_ref):
+		_pista_ref = get_tree().get_first_node_in_group("pista")
+	if not is_instance_valid(_partida_ref):
+		_partida_ref = get_tree().get_first_node_in_group("partida")
+	if not is_instance_valid(_pista_ref) or not ("progreso_carrera" in _pista_ref):
+		return 0.0
+	var v := 0
+	if auto.is_in_group("jugador"):
+		if is_instance_valid(_partida_ref):
+			if auto.get("jugador_id") == 2 and "vueltas_p2" in _partida_ref:
+				v = int(_partida_ref.vueltas_p2)
+			elif "hechas" in _partida_ref:
+				v = int(_partida_ref.hechas)
+	elif "vueltas" in auto:
+		v = int(auto.vueltas)
+	return float(_pista_ref.progreso_carrera(auto.global_position, v))
+
 func _buscar_jugador() -> void:
 	var jugadores: Array[Node] = get_tree().get_nodes_in_group("jugador")
 	if jugadores.is_empty():
 		return
-	var mejor_dist: float = 999999.0
+	var mejor_prog: float = -999999.0
 	var mejor_j: Node3D = null
 	for j in jugadores:
-		if j is Node3D and is_instance_valid(j):
-			var d: float = global_position.distance_to(j.global_position)
-			if d < mejor_dist:
-				mejor_dist = d
+		if j is Node3D and is_instance_valid(j) and j.is_inside_tree():
+			var prog_j: float = _progreso_auto(j as Node3D)
+			if prog_j > mejor_prog:
+				mejor_prog = prog_j
 				mejor_j = j as Node3D
 	jugador = mejor_j
+
+func _jugador_cercano(max_dist: float = 999999.0) -> Node3D:
+	var jugadores: Array[Node] = get_tree().get_nodes_in_group("jugador")
+	var mejor_d: float = max_dist
+	var mejor_j: Node3D = null
+	for j in jugadores:
+		if j is Node3D and is_instance_valid(j) and j.is_inside_tree():
+			var d: float = global_position.distance_to(j.global_position)
+			if d < mejor_d:
+				mejor_d = d
+				mejor_j = j as Node3D
+	return mejor_j
 
 func _physics_process(delta: float) -> void:
 	# Manejo de Maniobra de Reversa (desatasco inteligente si chocó con un muro/barrera)
@@ -196,17 +228,18 @@ func _physics_process(delta: float) -> void:
 	# 4. Navegación y Volante (Pure Pursuit + Evasión sensorial)
 	var volante: float = _calcular_volante(delta)
 	
-	# 5. Reducción realista de velocidad en curvas cerradas o evasión de obstáculos
+	# 5. Reducción mínima de velocidad en curvas cerradas o tráfico para mantener presión alta
 	var factor_curva: float = 1.0
-	if absf(volante) > 0.35:
-		factor_curva = clampf(1.0 - (absf(volante) - 0.35) * 0.30, 0.72, 1.0)
+	if absf(volante) > 0.42:
+		factor_curva = clampf(1.0 - (absf(volante) - 0.42) * 0.22, 0.84, 1.0)
 	
 	var factor_obstaculo: float = 1.0
-	if _urgencia_evasion > 0.35:
-		factor_obstaculo = clampf(1.0 - (_urgencia_evasion - 0.35) * 0.34, 0.70, 1.0)
+	if _urgencia_evasion > 0.40:
+		factor_obstaculo = clampf(1.0 - (_urgencia_evasion - 0.40) * 0.25, 0.82, 1.0)
 	
 	# 6. Cálculo de velocidad objetivo según estado
 	var tope: float = (velocidad_maxima + _mejora_velocidad_temporal) * _factor_rubber_band * factor_curva * factor_obstaculo
+	_aceleracion_actual = aceleracion * 1.15
 	
 	if reloj_impactado > 0.0:
 		estado = Estado.IMPACTADO
@@ -215,12 +248,14 @@ func _physics_process(delta: float) -> void:
 		_aceleracion_actual = aceleracion * 2.0
 	elif reloj_lento > 0.0:
 		estado = Estado.LENTO
-		tope = (velocidad_maxima - castigo) * 0.8
-		_aceleracion_actual = aceleracion * 0.7
+		tope = (velocidad_maxima - castigo) * 0.85
+		_aceleracion_actual = aceleracion * 0.85
 	elif _turbo_activo:
 		estado = Estado.TURBO
-		tope = velocidad_maxima * 1.34
-		_aceleracion_actual = aceleracion * 2.4
+		tope = maxf(tope, velocidad_maxima * _factor_rubber_band) * 1.32
+		_aceleracion_actual = aceleracion * 2.6
+	elif estado == Estado.EMPUJAR:
+		tope *= 1.06
 	
 	_velocidad_objetivo = tope
 	velocidad_actual = move_toward(velocidad_actual, _velocidad_objetivo, _aceleracion_actual * delta)
@@ -348,16 +383,15 @@ func _calcular_volante(delta: float) -> float:
 	var peso_raycasts: float = 0.4 if nav_ok else 1.0
 	volante = clampf(volante + (_sesgo_evasion_volante + _empuje_lateral_muro) * peso_raycasts, -1.0, 1.0)
 	
-	# Embestida intencional si el jugador está rueda a rueda (solo si la pista está despejada)
-	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and _urgencia_evasion < 0.25:
-		var a_jug: Vector3 = jugador.global_position - global_position
-		var d_jug: float = a_jug.length()
-		if d_jug < 6.5:
-			var local_j: Vector3 = transform.basis.inverse() * a_jug
-			if absf(local_j.z) < 4.5 and absf(local_j.x) < 4.0:
-				var sesgo_choque: float = clampf(-local_j.x * 0.85, -0.65, 0.65)
-				volante = clampf(volante + sesgo_choque * agresividad, -1.0, 1.0)
-				estado = Estado.EMPUJAR
+	# Embestida intencional si algún jugador está rueda a rueda (solo si la pista está despejada)
+	var j_cerca := _jugador_cercano(8.5)
+	if is_instance_valid(j_cerca) and reloj_impactado <= 0.0 and _urgencia_evasion < 0.25:
+		var a_jug: Vector3 = j_cerca.global_position - global_position
+		var local_j: Vector3 = transform.basis.inverse() * a_jug
+		if absf(local_j.z) < 5.2 and absf(local_j.x) < 5.0:
+			var sesgo_choque: float = clampf(-local_j.x * 0.95, -0.82, 0.82)
+			volante = clampf(volante + sesgo_choque * agresividad, -1.0, 1.0)
+			estado = Estado.EMPUJAR
 	
 	return volante
 
@@ -369,54 +403,61 @@ func _actualizar_rubber_band() -> void:
 	var fwd: Vector3 = -global_transform.basis.z
 	var diff: Vector3 = jugador.global_position - global_position
 	var dist_proyectada: float = diff.dot(fwd)
+	if is_instance_valid(_pista_ref) and ("progreso_carrera" in _pista_ref):
+		dist_proyectada = _progreso_auto(jugador) - _progreso_auto(self)
 	
-	if dist_proyectada > 2.0:
+	if dist_proyectada > 1.0:
 		_ya_rebaso_aviso = false
-		# El jugador va al frente -> Catch-up adaptativo
+		# El jugador va al frente -> Catch-up agresivo en distancia real de pista
 		if dist_proyectada > 45.0:
-			_factor_rubber_band = 1.22 # Aceleración fuerte para recortar
+			_factor_rubber_band = 1.28
 		elif dist_proyectada > 20.0:
-			_factor_rubber_band = 1.14
-		elif dist_proyectada > 6.0:
-			_factor_rubber_band = 1.07
+			_factor_rubber_band = 1.18
+		elif dist_proyectada > 5.0:
+			_factor_rubber_band = 1.09
 		else:
-			_factor_rubber_band = 1.03
+			_factor_rubber_band = 1.04
 		
 		# Rebufo y adelantamiento: cambiar de carril para rebasar limpiamente
-		if dist_proyectada < 14.0 and absf(diff.x) < 3.2 and _urgencia_evasion < 0.30:
+		if dist_proyectada < 16.0 and diff.length() < 18.0 and _urgencia_evasion < 0.30:
 			estado = Estado.REBASAR
-			_factor_rubber_band = 1.12
-			# Elegir el lado contrario al que está el jugador (el carril libre)
+			_factor_rubber_band = maxf(_factor_rubber_band, 1.14)
 			var diff_local: Vector3 = transform.basis.inverse() * diff
 			var lado_jugador: float = signf(diff_local.x) if absf(diff_local.x) > 0.4 else -signf(_desplazamiento_lateral)
-			_desplazamiento_objetivo = -lado_jugador * randf_range(2.4, 3.6)
+			_desplazamiento_objetivo = -lado_jugador * randf_range(2.2, 3.6)
 	else:
-		# El rival lidera sobre el jugador
+		# El rival lidera sobre el jugador: defiende el primer puesto con ritmo alto
 		var ventaja: float = -dist_proyectada
-		if ventaja > 40.0:
-			_factor_rubber_band = 0.92 # Frenar ritmo para que la carrera sea reñida
-		elif ventaja > 18.0:
+		if ventaja > 55.0:
 			_factor_rubber_band = 0.96
+		elif ventaja > 18.0:
+			_factor_rubber_band = 1.00
 		else:
-			_factor_rubber_band = 1.00 # Lucha por el primer lugar
+			_factor_rubber_band = 1.04
+		# Bloqueo defensivo si el jugador intenta atacar por detrás (< 15m)
+		if ventaja > 1.5 and ventaja < 15.0 and _urgencia_evasion < 0.25:
+			var diff_local_b: Vector3 = transform.basis.inverse() * diff
+			_desplazamiento_objetivo = clampf(_desplazamiento_lateral + clampf(diff_local_b.x * 0.4, -1.5, 1.5), -4.2, 4.2)
 
 func _intentar_disparar_cohete() -> void:
-	if not is_instance_valid(jugador) or reloj_impactado > 0.0:
+	var blanco := _jugador_cercano(85.0)
+	if not is_instance_valid(blanco) or reloj_impactado > 0.0:
+		_timer_misil = 2.0
 		return
 	
-	var diff: Vector3 = jugador.global_position - global_position
+	var diff: Vector3 = blanco.global_position - global_position
 	var fwd: Vector3 = -global_transform.basis.z
 	var dist: float = diff.length()
 	
-	# Disparar si el jugador está dentro del rango frontal de 10m a 75m
-	if dist >= 10.0 and dist <= 75.0:
+	# Disparar con frecuencia agresiva si el jugador está en el rango frontal de 8m a 85m
+	if dist >= 8.0 and dist <= 85.0:
 		var dir: Vector3 = diff.normalized()
-		if fwd.dot(dir) > 0.35:
+		if fwd.dot(dir) > 0.25:
 			_ejecutar_disparo_cohete()
-			_timer_misil = randf_range(20.0, 36.0)
+			_timer_misil = randf_range(10.0, 18.0)
 			return
 	
-	_timer_misil = 3.5
+	_timer_misil = 2.0
 
 func _ejecutar_disparo_cohete() -> void:
 	var scn_path := "res://proyectil_cohete.tscn"
@@ -428,7 +469,8 @@ func _ejecutar_disparo_cohete() -> void:
 	var p: Node3D = scn.instantiate() as Node3D
 	if p.has_method("inicializar"):
 		p.inicializar(self)
-	get_tree().root.add_child(p)
+	var contenedor: Node = get_tree().current_scene if get_tree().current_scene else get_tree().root
+	contenedor.add_child(p)
 	p.global_transform = global_transform
 	p.global_position = global_position + (-global_transform.basis.z * 2.2) + Vector3(0.0, 0.9, 0.0)
 	
@@ -438,7 +480,7 @@ func _ejecutar_disparo_cohete() -> void:
 		snd.stream = load(snd_path)
 		snd.volume_db = 2.0
 		snd.max_distance = 60.0
-		get_tree().root.add_child(snd)
+		contenedor.add_child(snd)
 		snd.global_position = global_position
 		snd.play()
 		snd.finished.connect(snd.queue_free)
@@ -446,19 +488,20 @@ func _ejecutar_disparo_cohete() -> void:
 	print("[Rival ", name, "] ¡DISPARÓ COHETE CONTRA EL JUGADOR!")
 
 func _intentar_activar_turbo() -> void:
-	# Activar turbo si vamos persiguiendo o en rectas
 	var necesita_turbo: bool = false
 	if is_instance_valid(jugador):
-		var diff: Vector3 = jugador.global_position - global_position
-		var fwd: Vector3 = -global_transform.basis.z
-		if diff.dot(fwd) > 8.0:
-			necesita_turbo = true
+		if is_instance_valid(_pista_ref) and ("progreso_carrera" in _pista_ref):
+			necesita_turbo = (_progreso_auto(jugador) - _progreso_auto(self)) > 8.0
+		else:
+			var diff: Vector3 = jugador.global_position - global_position
+			var fwd: Vector3 = -global_transform.basis.z
+			necesita_turbo = diff.dot(fwd) > 8.0
 	
-	if necesita_turbo or randf() < 0.4:
-		activar_turbo(randf_range(2.0, 2.8))
-		_timer_turbo = randf_range(16.0, 28.0)
+	if necesita_turbo or randf() < 0.65:
+		activar_turbo(randf_range(2.4, 3.2))
+		_timer_turbo = randf_range(8.5, 15.0)
 	else:
-		_timer_turbo = 4.0
+		_timer_turbo = 2.5
 
 func activar_turbo(duracion: float = 2.4) -> void:
 	if reloj_impactado > 0.0:
@@ -519,10 +562,10 @@ func _procesar_colisiones_fisicas() -> void:
 			var empuje_dir: Vector3 = -Vector3(n.x, 0.0, n.z)
 			if empuje_dir.length_squared() > 0.001:
 				empuje_dir = empuje_dir.normalized()
-				var fuerza: float = clampf(velocidad_actual * 0.42, 5.0, 11.0)
+				var fuerza: float = clampf(velocidad_actual * 0.55, 7.0, 14.0)
 				if "velocity" in otro:
 					otro.velocity += empuje_dir * fuerza
-				velocity += Vector3(n.x, 0.0, n.z).normalized() * (fuerza * 0.4)
+				velocity += Vector3(n.x, 0.0, n.z).normalized() * (fuerza * 0.35)
 			
 			if _cooldown_choque <= 0.0:
 				_cooldown_choque = 0.25
@@ -550,7 +593,8 @@ func _generar_chispas_choque(pos: Vector3, normal: Vector3) -> void:
 	qm.size = Vector2(0.08, 0.08)
 	qm.material = mat
 	p.mesh = qm
-	get_tree().root.add_child(p)
+	var contenedor: Node = get_tree().current_scene if get_tree().current_scene else get_tree().root
+	contenedor.add_child(p)
 	p.global_position = pos
 	get_tree().create_timer(0.4).timeout.connect(p.queue_free)
 
@@ -721,8 +765,9 @@ func _escanear_entorno(delta: float) -> void:
 	_sesgo_evasion_volante = move_toward(_sesgo_evasion_volante, nuevo_sesgo, tasa_sg * delta)
 	
 	# ---- DINÁMICA DE REBASE Y AMAGUES CON EL JUGADOR ----
-	if is_instance_valid(jugador) and reloj_impactado <= 0.0 and not _maniobra_reversa:
-		var a_jug: Vector3 = jugador.global_position - global_position
+	var j_combat := _jugador_cercano(24.0)
+	if is_instance_valid(j_combat) and reloj_impactado <= 0.0 and not _maniobra_reversa:
+		var a_jug: Vector3 = j_combat.global_position - global_position
 		a_jug.y = 0.0
 		var dist_jug: float = a_jug.length()
 		var local_jug: Vector3 = transform.basis.inverse() * a_jug

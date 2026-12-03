@@ -380,7 +380,7 @@ func _actualizar_hud_p2() -> void:
 		else:
 			_l2_aleron.text = ""
 
-	# Rebufo P2
+	# Rebufo / Persecución P2
 	if _l2_rebufo:
 		if _jugador2.get("impulso_rebase") != null and _jugador2.impulso_rebase > 0.0:
 			_l2_rebufo.text = "¡¡REBASE ACTIVADO!!"
@@ -388,6 +388,9 @@ func _actualizar_hud_p2() -> void:
 		elif _jugador2.get("en_rebufo") == true:
 			_l2_rebufo.text = ">> REBUFO (SUCCIÓN) <<"
 			_l2_rebufo.add_theme_color_override("font_color", Color("#00E5FF"))
+		elif _jugador2.get("bonus_persecucion_pct") != null and int(_jugador2.bonus_persecucion_pct) > 1:
+			_l2_rebufo.text = "IMPULSO PERSECUCIÓN +%d%%" % int(_jugador2.bonus_persecucion_pct)
+			_l2_rebufo.add_theme_color_override("font_color", Color("#FF9100"))
 		else:
 			_l2_rebufo.text = ""
 

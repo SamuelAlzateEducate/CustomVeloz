@@ -427,6 +427,9 @@ func _process(_delta: float) -> void:
 			elif jugador.get("en_rebufo") == true:
 				l_rebufo.text = ">> REBUFO (SUCCIÓN) <<"
 				l_rebufo.add_theme_color_override("font_color", Color("#00E5FF"))
+			elif jugador.get("bonus_persecucion_pct") != null and int(jugador.bonus_persecucion_pct) > 1:
+				l_rebufo.text = "IMPULSO PERSECUCIÓN +%d%%" % int(jugador.bonus_persecucion_pct)
+				l_rebufo.add_theme_color_override("font_color", Color("#FF9100"))
 			else:
 				l_rebufo.text = ""
 		if "cohetes_cargados" in jugador and jugador.cohetes_cargados > 0:

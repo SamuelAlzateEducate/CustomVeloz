@@ -75,19 +75,19 @@ func inicializar(disparador: Node3D) -> void:
 	_disparador = disparador
 
 func _physics_process(delta: float) -> void:
-	if _impactado:
+	if _impactado or not is_inside_tree():
 		return
 	_vida += delta
 	if _vida >= VIDA_MAX:
 		_detonar(true)
 		return
 
-	# Buscar objetivo continuamente si aún no tenemos o se perdió
-	if not is_instance_valid(_objetivo):
+	# Buscar objetivo continuamente si aún no tenemos o salió del árbol de escena
+	if not is_instance_valid(_objetivo) or not _objetivo.is_inside_tree():
 		_objetivo = _buscar_rival_frontal()
 
 	# Guiado teledirigido suave y preciso
-	if is_instance_valid(_objetivo):
+	if is_instance_valid(_objetivo) and _objetivo.is_inside_tree():
 		var target_pos: Vector3 = _objetivo.global_position + Vector3(0.0, 0.7, 0.0)
 		var diff: Vector3 = target_pos - global_position
 		var dist: float = diff.length()
@@ -137,7 +137,7 @@ func _physics_process(delta: float) -> void:
 
 	# Detección de proximidad con todos los vehículos rivales y jugadores
 	for auto in get_tree().get_nodes_in_group("rival") + get_tree().get_nodes_in_group("jugador"):
-		if auto == _disparador or not is_instance_valid(auto) or not (auto is Node3D):
+		if auto == _disparador or not is_instance_valid(auto) or not (auto is Node3D) or not auto.is_inside_tree():
 			continue
 		var dist_auto: float = global_position.distance_to(auto.global_position + Vector3(0.0, 0.7, 0.0))
 		if dist_auto <= 2.3:
@@ -160,7 +160,7 @@ func _buscar_rival_frontal() -> Node3D:
 	candidatos.append_array(get_tree().get_nodes_in_group("jugador"))
 
 	for rival in candidatos:
-		if not is_instance_valid(rival) or not (rival is Node3D) or rival == _disparador:
+		if not is_instance_valid(rival) or not (rival is Node3D) or not rival.is_inside_tree() or rival == _disparador:
 			continue
 		var diff: Vector3 = rival.global_position - global_position
 		var dist := diff.length()
@@ -210,10 +210,15 @@ func _detonar(con_boom: bool) -> void:
 		_sonido_boom()
 
 	# Autodestruir tras 1.6s (para dar tiempo exacto a que termine el boom)
-	await get_tree().create_timer(1.6).timeout
-	queue_free()
+	if is_inside_tree():
+		await get_tree().create_timer(1.6).timeout
+	if is_instance_valid(self):
+		queue_free()
 
 func _explosion_visual() -> void:
+	if not is_inside_tree():
+		return
+	var contenedor: Node = get_tree().current_scene if get_tree().current_scene else get_tree().root
 	# 1. Onda expansiva esférica/anular naranja fuego (#FF5722)
 	var onda := MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -226,7 +231,7 @@ func _explosion_visual() -> void:
 	mat_onda.emission = Color(1.0, 0.35, 0.0)
 	mat_onda.emission_energy_multiplier = 6.0
 	onda.mesh = tm
-	get_tree().root.add_child(onda)
+	contenedor.add_child(onda)
 	onda.global_position = global_position
 	var tw_onda := onda.create_tween()
 	tw_onda.tween_property(onda, "scale", Vector3(8.0, 1.0, 8.0), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -259,7 +264,7 @@ func _explosion_visual() -> void:
 		quad.size = Vector2(0.20, 0.20)
 		quad.material = mat
 		p.mesh = quad
-		get_tree().root.add_child(p)
+		contenedor.add_child(p)
 		p.global_position = global_position
 		p.emitting = true
 		get_tree().create_timer(p.lifetime + 0.3).timeout.connect(p.queue_free)
@@ -269,13 +274,15 @@ func _explosion_visual() -> void:
 	luz.omni_range = 15.0
 	luz.light_color = Color(1.0, 0.5, 0.1)
 	luz.light_energy = 12.0
-	get_tree().root.add_child(luz)
+	contenedor.add_child(luz)
 	luz.global_position = global_position
 	var tw := luz.create_tween()
 	tw.tween_property(luz, "light_energy", 0.0, 0.4)
 	tw.tween_callback(luz.queue_free)
 
 func _sonido_boom() -> void:
+	if not is_inside_tree():
+		return
 	var snd_path := "res://Sonidos_Armas/cohete_impacto.wav"
 	if not ResourceLoader.exists(snd_path):
 		snd_path = "res://Sonidos_Armas/cohete_impacto.mp3"
@@ -285,7 +292,8 @@ func _sonido_boom() -> void:
 	snd.stream = load(snd_path)
 	snd.volume_db = 2.0
 	snd.max_distance = 80.0
-	get_tree().root.add_child(snd)
+	var contenedor: Node = get_tree().current_scene if get_tree().current_scene else get_tree().root
+	contenedor.add_child(snd)
 	snd.global_position = global_position
 	snd.play()
 	snd.finished.connect(snd.queue_free)
