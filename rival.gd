@@ -82,6 +82,8 @@ var _ya_rebaso_aviso: bool = false
 var _llamas_turbo: Array[MeshInstance3D] = []
 var _luz_turbo: OmniLight3D = null
 var _modelo: Node3D = null
+var _modelo_rot_base: Vector3 = Vector3(0.0, PI, 0.0)
+var _tween_trompo: Tween = null
 
 # --- Jugador Objetivo y Referencias de Pista ---
 var jugador: Node3D = null
@@ -96,6 +98,8 @@ func _ready() -> void:
 	collision_mask = 1 | 2 | 8 # Capa 1 (pista y jugador) + Capa 2 (obstáculos) + Capa 8 (rivales)
 	
 	_modelo = get_node_or_null("Modelo")
+	if _modelo:
+		_modelo_rot_base = _modelo.rotation
 	_buscar_jugador()
 	_crear_faros_delanteros()
 	_crear_visual_turbo()
@@ -281,6 +285,12 @@ func _physics_process(delta: float) -> void:
 	
 	if not is_on_floor() and reloj_impactado <= 0.0:
 		apply_floor_snap()
+	
+	# Garantizar que el modelo visual vuelva siempre a su alineación frontal tras un impacto
+	if is_instance_valid(_modelo) and reloj_impactado <= 0.0 and (not _tween_trompo or not _tween_trompo.is_running()):
+		_modelo.rotation.x = lerp_angle(_modelo.rotation.x, _modelo_rot_base.x, 1.0 - exp(-14.0 * delta))
+		_modelo.rotation.y = lerp_angle(_modelo.rotation.y, _modelo_rot_base.y, 1.0 - exp(-14.0 * delta))
+		_modelo.rotation.z = lerp_angle(_modelo.rotation.z, _modelo_rot_base.z, 1.0 - exp(-14.0 * delta))
 	
 	_procesar_colisiones_fisicas()
 	_detectar_y_escapar_atasco(delta)
@@ -815,16 +825,24 @@ func recibir_impacto() -> void:
 	print(name, " ¡IMPACTADO POR COHETE! Entra en trompo y pierde el control")
 
 func _animar_trompo_impacto() -> void:
-	var mod: Node = get_node_or_null("Modelo")
-	if not mod:
+	if not is_instance_valid(_modelo):
+		_modelo = get_node_or_null("Modelo")
+	if not is_instance_valid(_modelo):
 		return
-	var tw: Tween = create_tween()
-	var rot_y_orig: float = mod.rotation_degrees.y
-	tw.set_parallel(true)
-	tw.tween_property(mod, "rotation_degrees:y", rot_y_orig + 720.0, 1.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(mod, "rotation_degrees:z", 32.0, 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.chain().tween_property(mod, "rotation_degrees:z", -18.0, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.chain().tween_property(mod, "rotation_degrees:z", 0.0, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if is_instance_valid(_tween_trompo):
+		_tween_trompo.kill()
+	_modelo.rotation = _modelo_rot_base
+	var rot_y_base: float = rad_to_deg(_modelo_rot_base.y)
+	_tween_trompo = create_tween()
+	_tween_trompo.set_parallel(true)
+	_tween_trompo.tween_property(_modelo, "rotation_degrees:y", rot_y_base + 720.0, 1.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tween_trompo.tween_property(_modelo, "rotation_degrees:z", 28.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween_trompo.tween_property(_modelo, "rotation_degrees:z", -16.0, 0.45).set_delay(0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween_trompo.tween_property(_modelo, "rotation_degrees:z", 0.0, 0.75).set_delay(0.80).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween_trompo.finished.connect(func():
+		if is_instance_valid(_modelo):
+			_modelo.rotation = _modelo_rot_base
+	)
 
 func _generar_particulas_daño() -> void:
 	var p_humo := CPUParticles3D.new()

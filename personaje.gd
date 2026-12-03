@@ -75,6 +75,7 @@ var vueltas_completadas: int = 0
 # Estado de impacto (trompo por cohete)
 var _impacto_t: float = 0.0
 var _impacto_dura: float = 1.8
+var _tween_trompo: Tween = null
 
 # Referencias a componentes y ruedas
 @onready var modelo_nodo: Node3D = get_node_or_null("Modelo")
@@ -202,24 +203,41 @@ func _buscar_ruedas() -> void:
 	if not modelo_nodo:
 		return
 	
-	# Búsqueda directa por jerarquía conocida
+	# Búsqueda directa por jerarquía conocida (Rally)
 	rueda_del_izq = modelo_nodo.get_node_or_null("rally/wheels_019")
 	rueda_del_der = modelo_nodo.get_node_or_null("rally/wheels_040")
 	rueda_tras_izq = modelo_nodo.get_node_or_null("rally/wheels_018")
 	rueda_tras_der = modelo_nodo.get_node_or_null("rally/wheels_041")
 	
-	# Búsqueda de respaldo recursiva si cambian los nombres o jerarquía (Rally y Fenyr)
-	if not rueda_del_izq or not rueda_del_der:
+	# Clasificación geométrica en espacio local del carro para cualquier modelo (ej. Fenyr azul):
+	# Delanteras = menor Z (-Z es adelante); Traseras = mayor Z (+Z es atrás); Izq = menor X, Der = mayor X
+	if not (rueda_del_izq and rueda_del_der and rueda_tras_izq and rueda_tras_der):
+		var ruedas: Array[Node3D] = []
 		for c in modelo_nodo.find_children("*wheel*", "Node3D", true, false):
-			var n = c.name.to_lower()
-			if "19" in n or "21" in n:
-				rueda_del_izq = c
-			elif "40" in n or "39" in n:
-				rueda_del_der = c
-			elif "18" in n or "20" in n:
-				rueda_tras_izq = c
-			elif "41" in n or "38" in n:
-				rueda_tras_der = c
+			if c is Node3D:
+				ruedas.append(c as Node3D)
+		if ruedas.size() >= 4:
+			var inv := global_transform.affine_inverse()
+			ruedas.sort_custom(func(a: Node3D, b: Node3D) -> bool:
+				return (inv * a.global_position).z < (inv * b.global_position).z
+			)
+			var del_a: Node3D = ruedas[0]
+			var del_b: Node3D = ruedas[1]
+			if (inv * del_a.global_position).x <= (inv * del_b.global_position).x:
+				rueda_del_izq = del_a
+				rueda_del_der = del_b
+			else:
+				rueda_del_izq = del_b
+				rueda_del_der = del_a
+
+			var tras_a: Node3D = ruedas[ruedas.size() - 2]
+			var tras_b: Node3D = ruedas[ruedas.size() - 1]
+			if (inv * tras_a.global_position).x <= (inv * tras_b.global_position).x:
+				rueda_tras_izq = tras_a
+				rueda_tras_der = tras_b
+			else:
+				rueda_tras_izq = tras_b
+				rueda_tras_der = tras_a
 
 func _physics_process(delta):
 	_actualizar_mejoras(delta)
@@ -879,15 +897,22 @@ func _animar_trompo_impacto() -> void:
 	var mod := get_node_or_null("Modelo")
 	if not mod:
 		return
-	var tw := create_tween()
-	var orig_y: float = mod.rotation_degrees.y
-	tw.set_parallel(true)
-	tw.tween_property(mod, "rotation_degrees:y", orig_y + 720.0, 1.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(mod, "rotation_degrees:z", 28.0, 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.chain().tween_property(mod, "rotation_degrees:z", -16.0, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.chain().tween_property(mod, "rotation_degrees:z", 0.0, 0.5).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if is_instance_valid(_tween_trompo):
+		_tween_trompo.kill()
+	mod.rotation = Vector3(0.0, PI, 0.0)
+	_tween_trompo = create_tween()
+	_tween_trompo.set_parallel(true)
+	_tween_trompo.tween_property(mod, "rotation_degrees:y", 180.0 + 720.0, 1.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_tween_trompo.tween_property(mod, "rotation_degrees:z", 28.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween_trompo.tween_property(mod, "rotation_degrees:z", -16.0, 0.45).set_delay(0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween_trompo.tween_property(mod, "rotation_degrees:z", 0.0, 0.75).set_delay(0.80).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween_trompo.finished.connect(func():
+		if is_instance_valid(mod):
+			mod.rotation = Vector3(0.0, PI, 0.0)
+	)
 	await get_tree().create_timer(1.0).timeout
-	floor_snap_length = pegado_al_suelo
+	if is_instance_valid(self):
+		floor_snap_length = pegado_al_suelo
 
 func _generar_particulas_danio() -> void:
 	var p := CPUParticles3D.new()
@@ -1072,11 +1097,6 @@ func _actualizar_persecucion_2j(delta: float) -> void:
 		var f := clampf((rezago - 12.0) / 85.0, 0.0, 1.0)
 		var obj := lerpf(1.04, 1.24, f)
 		multiplicador_persecucion = lerpf(multiplicador_persecucion, obj, 1.0 - exp(-3.0 * delta))
-		if rezago > 25.0 and has_node("Nitro"):
-			var n := get_node("Nitro")
-			if not n.activo and n.has_method("recargar_nitro"):
-				var tasa_turbo := lerpf(0.05, 0.12, clampf((rezago - 25.0) / 70.0, 0.0, 1.0))
-				n.recargar_nitro(tasa_turbo * delta)
 	else:
 		multiplicador_persecucion = lerpf(multiplicador_persecucion, 1.0, 1.0 - exp(-4.0 * delta))
 	bonus_persecucion_pct = int(round((multiplicador_persecucion - 1.0) * 100.0))
