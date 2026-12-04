@@ -18,11 +18,12 @@ const COHETE_SCN := preload("res://proyectil_cohete.tscn")
 @export var jugador_id: int = 1
 
 @export_group("Impactos arcade")
-@export var umbral_cierre_impacto: float = 2.2
-@export var ganancia_impulso_impacto: float = 0.12
-@export var impulso_maximo_impacto: float = 2.8
+@export var umbral_cierre_impacto: float = 1.4
+@export var ganancia_impulso_impacto: float = 0.28
+@export var impulso_maximo_impacto: float = 5.8
 @export var cooldown_impacto_pareja: float = 0.16
 @export var perdida_velocidad_impacto: float = 0.08
+@export var umbral_lateral_impacto: float = 0.55
 @export_range(0.0, 0.5, 0.01) var ganancia_yaw_impacto: float = 0.12
 @export_range(0.0, 0.8, 0.01) var inclinacion_impacto_max: float = 0.42
 @export_range(0.0, 0.08, 0.005) var duracion_hitstop_choque: float = 0.03
@@ -622,7 +623,10 @@ func _physics_process(delta):
 		RESPUESTA_IMPACTO.procesar(self, col, velocidad_previa_impacto)
 		if collider is RigidBody3D:
 			if collider.has_method("al_chocar"):
-				collider.al_chocar(self)
+				var normal_contacto: Vector3 = col.get_normal()
+				var normal_plana := Vector3(normal_contacto.x, 0.0, normal_contacto.z).normalized()
+				var velocidad_cierre := maxf(0.0, -(velocidad_previa_impacto - col.get_collider_velocity()).dot(normal_plana))
+				collider.al_chocar(self, col.get_position(), normal_contacto, velocidad_cierre)
 			else:
 				var dir_empuje := -col.get_normal()
 				var fuerza := maxf(velocity.length(), 10.0) * 3.5
