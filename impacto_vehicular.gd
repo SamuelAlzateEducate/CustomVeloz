@@ -109,6 +109,11 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 			_aplicar_perdida(otro_vehiculo, perdida_velocidad * (0.35 if carro_es_victima else 0.85))
 			_notificar_impacto(carro, punto_global, impulso_final_carro, velocidad_impacto, carro_es_victima)
 			_notificar_impacto(otro_vehiculo, punto_global, impulso_final_otro, velocidad_impacto, not carro_es_victima)
+			if carro.is_in_group("jugador") and otro_vehiculo.is_in_group("jugador"):
+				if (carro_es_victima or velocidad_impacto >= 8.0) and carro.has_method("marcar_golpe_jugador"):
+					carro.call("marcar_golpe_jugador")
+				if ((not carro_es_victima) or velocidad_impacto >= 8.0) and otro_vehiculo.has_method("marcar_golpe_jugador"):
+					otro_vehiculo.call("marcar_golpe_jugador")
 	else:
 		_agregar_impulso(carro, impulso_carro * (0.45 if es_baranda_estatica else 1.0))
 		if not es_barrera_con_respuesta:
@@ -128,8 +133,8 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 
 	var involucra_jugador := carro.is_in_group("jugador") or (es_vehiculo and otro_vehiculo.is_in_group("jugador"))
 	if ConfigJuego.dos_jugadores:
-		# En 2 jugadores solo aplica hitstop compartido cuando ambos jugadores chocan entre sí.
-		involucra_jugador = es_vehiculo and carro.is_in_group("jugador") and otro_vehiculo.is_in_group("jugador")
+		# En 2 jugadores aplica hitstop cuando ambos jugadores chocan entre sí o en un Wall Takedown provocado por el otro jugador.
+		involucra_jugador = (es_vehiculo and carro.is_in_group("jugador") and otro_vehiculo.is_in_group("jugador")) or (es_baranda_estatica and carro.has_method("fue_golpeado_por_jugador") and bool(carro.call("fue_golpeado_por_jugador")))
 	elif not involucra_jugador and es_baranda_estatica and carro.has_method("fue_golpeado_por_jugador"):
 		involucra_jugador = bool(carro.call("fue_golpeado_por_jugador"))
 	if involucra_jugador:
@@ -196,8 +201,8 @@ static func _procesar_empuje_continuo(carro: CharacterBody3D, otro_vehiculo: Cha
 			dir_empuje_victima = normal_plana
 		elif puntaje_carro > 0.20 and puntaje_otro > 0.20:
 			# Duelo parejo puerta con puerta entre J1 y J2: roce mutuo con chispas.
-			_aplicar_empuje_en_victima(carro, normal_plana * (6.5 * delta), punto_global, false)
-			_aplicar_empuje_en_victima(otro_vehiculo, -normal_plana * (6.5 * delta), punto_global, false)
+			_aplicar_empuje_en_victima(carro, normal_plana * (6.5 * delta), punto_global, true)
+			_aplicar_empuje_en_victima(otro_vehiculo, -normal_plana * (6.5 * delta), punto_global, true)
 			var rap_duelo := maxf(vel_carro.length(), vel_otro.length())
 			if rap_duelo > 4.0:
 				_emitir_roce_vehicular(carro, otro_vehiculo, punto_global, normal_plana, tangente_vel, rap_duelo)

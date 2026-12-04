@@ -103,6 +103,8 @@ func _frenar_jugador(body: Node3D) -> void:
 	body.set("agarre_trasero", 1.0)
 	body.set("freno_mano_activo", false)
 	body.set("comp_lateral_actual", 0.0)
+	if body.has_method("cancelar_takedown"):
+		body.cancelar_takedown()
 	if body.has_method("detener_sonido_derrape"):
 		body.detener_sonido_derrape()
 	if body.has_method("limpiar_estela_viento"):
