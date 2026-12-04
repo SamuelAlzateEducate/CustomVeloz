@@ -7,10 +7,14 @@ extends Control
 @onready var btn_salir: Button = get_node_or_null("MargenUI/VBoxIzquierda/VBoxBotones/BtnSalir")
 @onready var audio_ui: AudioStreamPlayer = get_node_or_null("AudioUI")
 
+const FUENTE_UI := preload("res://fuentes/ChakraPetch-SemiBold.ttf")
+
 var musica_lobby: AudioStreamPlayer = null
 var _cambiando_escena: bool = false
 
 func _ready() -> void:
+	get_tree().paused = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	ConfigJuego.dos_jugadores = false
 	ConfigJuego.ganador = 0
 	_iniciar_musica_lobby()
@@ -33,16 +37,18 @@ func _ready() -> void:
 		btn_salir.mouse_entered.connect(_on_btn_mouse_entered.bind(btn_salir))
 		btn_salir.mouse_exited.connect(_on_btn_mouse_exited.bind(btn_salir))
 
-	# Control de volumen de música en Lobby
+	# Control de volumen de música compacto en Lobby
 	var vbox_botones := get_node_or_null("MargenUI/VBoxIzquierda/VBoxBotones")
 	if vbox_botones:
 		var hbox_vol := HBoxContainer.new()
+		hbox_vol.custom_minimum_size = Vector2(205, 24)
 		hbox_vol.alignment = BoxContainer.ALIGNMENT_BEGIN
-		hbox_vol.add_theme_constant_override("separation", 10)
+		hbox_vol.add_theme_constant_override("separation", 8)
 		
 		var l_vol := Label.new()
-		l_vol.text = "🎵 MÚSICA:"
-		l_vol.add_theme_font_size_override("font_size", 13)
+		l_vol.text = "🎵 MÚSICA"
+		l_vol.add_theme_font_override("font", FUENTE_UI)
+		l_vol.add_theme_font_size_override("font_size", 12)
 		l_vol.add_theme_color_override("font_color", Color("#00E5FF"))
 		hbox_vol.add_child(l_vol)
 		
@@ -51,14 +57,17 @@ func _ready() -> void:
 		slider_vol.max_value = 1.0
 		slider_vol.step = 0.05
 		slider_vol.value = ConfigJuego.volumen_musica
-		slider_vol.custom_minimum_size = Vector2(100, 20)
+		slider_vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider_vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hbox_vol.add_child(slider_vol)
 		
 		var l_pct := Label.new()
 		l_pct.text = "%d%%" % int(round(ConfigJuego.volumen_musica * 100.0))
-		l_pct.add_theme_font_size_override("font_size", 13)
+		l_pct.add_theme_font_override("font", FUENTE_UI)
+		l_pct.add_theme_font_size_override("font_size", 12)
 		l_pct.add_theme_color_override("font_color", Color("#FFEA00"))
-		l_pct.custom_minimum_size = Vector2(38, 16)
+		l_pct.custom_minimum_size = Vector2(36, 16)
+		l_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		hbox_vol.add_child(l_pct)
 		
 		slider_vol.value_changed.connect(func(val: float):

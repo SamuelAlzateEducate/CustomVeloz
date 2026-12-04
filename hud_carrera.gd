@@ -145,7 +145,7 @@ func _ready() -> void:
 	l_ayuda.offset_bottom = -16
 	l_ayuda.offset_top = -42
 	l_ayuda.offset_right = 720
-	l_ayuda.text = "[R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   [+ / -] Volumen Música"
+	l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   [+ / -] Volumen"
 
 	# Panel inferior derecho: Velocímetro y Turbo
 	l_vel = _etiqueta(44, C_UI)
@@ -448,14 +448,14 @@ func _process(_delta: float) -> void:
 				l_rebufo.text = ""
 		if "cohetes_cargados" in jugador and jugador.cohetes_cargados > 0:
 			if ConfigJuego.dos_jugadores:
-				l_ayuda.text = "[W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo   [E] MISIL x%d" % jugador.cohetes_cargados
+				l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo   [E] MISIL x%d" % jugador.cohetes_cargados
 			else:
-				l_ayuda.text = "[R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   [E] MISIL x%d" % jugador.cohetes_cargados
+				l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   [E] MISIL x%d" % jugador.cohetes_cargados
 		else:
 			if ConfigJuego.dos_jugadores:
-				l_ayuda.text = "[W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo"
+				l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo"
 			else:
-				l_ayuda.text = "[R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo"
+				l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo"
 	if pista:
 		l_cuenta.text = pista.texto_cuenta
 		l_cuenta.add_theme_color_override("font_color", C_UI if pista.en_cuenta else Color("#76FF03"))

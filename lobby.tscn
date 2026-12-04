@@ -3,6 +3,10 @@
 [ext_resource type="Script" uid="uid://dm1wqcoedtpvv" path="res://carro_lobby.gd" id="1_carro_lobby"]
 [ext_resource type="PackedScene" uid="uid://c41w2txrmtlif" path="res://Modelos_Carros/Carro_Jugador/rally.glb" id="2_rally"]
 [ext_resource type="Script" uid="uid://dajama8s1a2v4" path="res://lobby_ui.gd" id="3_lobby_ui"]
+[ext_resource type="Script" path="res://taller_lobby.gd" id="4_taller_lobby"]
+[ext_resource type="FontFile" path="res://fuentes/RussoOne-Regular.ttf" id="5_font_russo"]
+[ext_resource type="FontFile" path="res://fuentes/ChakraPetch-Bold.ttf" id="6_font_chakra_b"]
+[ext_resource type="FontFile" path="res://fuentes/ChakraPetch-SemiBold.ttf" id="7_font_chakra_sb"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_Lobby"]
 sky_top_color = Color(0.0392157, 0.0705882, 0.14902, 1)
@@ -55,8 +59,9 @@ rings = 32
 ring_segments = 16
 
 [sub_resource type="StandardMaterial3D" id="Mat_SueloFondo"]
-albedo_color = Color(0.0392157, 0.0588235, 0.0901961, 1)
-roughness = 0.9
+albedo_color = Color(0.0352941, 0.0470588, 0.0666667, 1)
+metallic = 0.25
+roughness = 0.28
 
 [sub_resource type="PlaneMesh" id="Mesh_SueloFondo"]
 material = SubResource("Mat_SueloFondo")
@@ -66,76 +71,96 @@ size = Vector2(80, 80)
 size = Vector3(2.6, 1.8, 4.6)
 
 [sub_resource type="StyleBoxFlat" id="Style_BtnJugarNormal"]
-bg_color = Color(1, 0.917647, 0, 1)
+content_margin_left = 14.0
+content_margin_right = 14.0
+bg_color = Color(1, 0.901961, 0, 1)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(1, 1, 1, 0.9)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
+border_color = Color(1, 0.99, 0.72, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(1, 0.85, 0, 0.28)
+shadow_size = 6
 
 [sub_resource type="StyleBoxFlat" id="Style_BtnJugarHover"]
-bg_color = Color(1, 0.98, 0.45, 1)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
+content_margin_left = 14.0
+content_margin_right = 14.0
+bg_color = Color(1, 0.96, 0.35, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
 border_color = Color(1, 1, 1, 1)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(1, 0.9, 0.2, 0.45)
+shadow_size = 10
 
 [sub_resource type="StyleBoxFlat" id="Style_Btn2JNormal"]
-bg_color = Color(0.6, 0, 0.8, 0.9)
+content_margin_left = 14.0
+content_margin_right = 14.0
+bg_color = Color(0.56, 0.04, 0.78, 0.92)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(1, 0, 0.9, 0.7)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
+border_color = Color(0.95, 0.35, 1, 0.85)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0.75, 0.1, 1, 0.25)
+shadow_size = 6
 
 [sub_resource type="StyleBoxFlat" id="Style_Btn2JHover"]
-bg_color = Color(0.75, 0, 1, 0.95)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(1, 0.4, 1, 1)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
-
-[sub_resource type="StyleBoxFlat" id="Style_BtnSalirNormal"]
-bg_color = Color(0.117647, 0.160784, 0.2, 0.85)
+content_margin_left = 14.0
+content_margin_right = 14.0
+bg_color = Color(0.7, 0.08, 0.95, 0.98)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(0, 0.898039, 1, 0.6)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
+border_color = Color(1, 0.65, 1, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+shadow_color = Color(0.85, 0.2, 1, 0.45)
+shadow_size = 10
+
+[sub_resource type="StyleBoxFlat" id="Style_BtnSalirNormal"]
+content_margin_left = 14.0
+content_margin_right = 14.0
+bg_color = Color(0.0862745, 0.117647, 0.156863, 0.88)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0.898039, 1, 0.55)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="Style_BtnSalirHover"]
-bg_color = Color(0, 0.898039, 1, 0.25)
+content_margin_left = 14.0
+content_margin_right = 14.0
+bg_color = Color(0, 0.898039, 1, 0.22)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
 border_color = Color(0, 0.898039, 1, 1)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="Style_PanelTranslucido"]
 bg_color = Color(0.0862745, 0.121569, 0.156863, 0.88)
@@ -179,6 +204,9 @@ light_energy = 3.8
 spot_range = 8.5
 spot_angle = 50.0
 
+[node name="TallerEscenario" type="Node3D" parent="." unique_id=1950011223]
+script = ExtResource("4_taller_lobby")
+
 [node name="PisoLobby" type="StaticBody3D" parent="." unique_id=2138315241]
 
 [node name="PlataformaAsfalto" type="MeshInstance3D" parent="PisoLobby" unique_id=853678314]
@@ -206,9 +234,9 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
 shape = SubResource("CarroPickShape")
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=1872377975]
-transform = Transform3D(0.872496, -0.075595, 0.482738, 0, 0.98796, 0.15471, -0.488621, -0.134984, 0.861991, 2.8, 1.6, 5)
+transform = Transform3D(0.903807, -0.056649, 0.424174, 0, 0.991202, 0.132357, -0.42794, -0.119625, 0.895855, 1.85, 1.48, 5.25)
 current = true
-fov = 46.0
+fov = 44.0
 
 [node name="UI" type="CanvasLayer" parent="." unique_id=1752867966]
 
@@ -233,16 +261,16 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_override_constants/margin_left = 40
-theme_override_constants/margin_top = 40
-theme_override_constants/margin_right = 40
-theme_override_constants/margin_bottom = 40
+theme_override_constants/margin_left = 34
+theme_override_constants/margin_top = 30
+theme_override_constants/margin_right = 34
+theme_override_constants/margin_bottom = 28
 
 [node name="VBoxIzquierda" type="VBoxContainer" parent="UI/Control/MargenUI" unique_id=262904797]
 layout_mode = 2
 size_flags_horizontal = 0
 mouse_filter = 2
-theme_override_constants/separation = 24
+theme_override_constants/separation = 20
 
 [node name="VBoxTitulo" type="VBoxContainer" parent="UI/Control/MargenUI/VBoxIzquierda" unique_id=1311645024]
 layout_mode = 2
@@ -251,46 +279,53 @@ theme_override_constants/separation = 4
 
 [node name="LblTitulo" type="Label" parent="UI/Control/MargenUI/VBoxIzquierda/VBoxTitulo" unique_id=720917589]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.917647, 0, 1)
-theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9)
+theme_override_colors/font_color = Color(1, 0.843137, 0.08, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.95)
 theme_override_constants/shadow_offset_x = 3
 theme_override_constants/shadow_offset_y = 3
-theme_override_font_sizes/font_size = 46
+theme_override_fonts/font = ExtResource("5_font_russo")
+theme_override_font_sizes/font_size = 42
 text = "CUSTOMVELOZ"
 
 [node name="LblSubtitulo" type="Label" parent="UI/Control/MargenUI/VBoxIzquierda/VBoxTitulo" unique_id=1635063776]
 layout_mode = 2
 theme_override_colors/font_color = Color(0, 0.898039, 1, 1)
-theme_override_font_sizes/font_size = 15
+theme_override_fonts/font = ExtResource("7_font_chakra_sb")
+theme_override_font_sizes/font_size = 13
 text = "LOW-CITY SHOWROOM // TALLER CLANDESTINO"
 
 [node name="VBoxBotones" type="VBoxContainer" parent="UI/Control/MargenUI/VBoxIzquierda" unique_id=97881001]
 layout_mode = 2
+size_flags_horizontal = 0
 size_flags_vertical = 6
 mouse_filter = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 12
 
 [node name="BtnJugar" type="Button" parent="UI/Control/MargenUI/VBoxIzquierda/VBoxBotones" unique_id=1346980883]
-custom_minimum_size = Vector2(250, 60)
+custom_minimum_size = Vector2(205, 46)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.08, 0.08, 0.08, 1)
-theme_override_colors/font_focus_color = Color(0.08, 0.08, 0.08, 1)
+size_flags_horizontal = 0
+theme_override_colors/font_color = Color(0.06, 0.07, 0.09, 1)
+theme_override_colors/font_focus_color = Color(0.06, 0.07, 0.09, 1)
 theme_override_colors/font_pressed_color = Color(0, 0, 0, 1)
 theme_override_colors/font_hover_color = Color(0, 0, 0, 1)
-theme_override_font_sizes/font_size = 22
+theme_override_fonts/font = ExtResource("6_font_chakra_b")
+theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("Style_BtnJugarNormal")
 theme_override_styles/pressed = SubResource("Style_BtnJugarHover")
 theme_override_styles/hover = SubResource("Style_BtnJugarHover")
 theme_override_styles/focus = SubResource("Style_BtnJugarHover")
-text = "▶  INICIAR CARRERA"
+text = "▶  JUGAR"
 
 [node name="BtnDosJugadores" type="Button" parent="UI/Control/MargenUI/VBoxIzquierda/VBoxBotones" unique_id=1784859831]
-custom_minimum_size = Vector2(250, 56)
+custom_minimum_size = Vector2(205, 44)
 layout_mode = 2
+size_flags_horizontal = 0
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
-theme_override_colors/font_hover_color = Color(1, 0.8, 1, 1)
-theme_override_font_sizes/font_size = 20
+theme_override_colors/font_hover_color = Color(1, 0.85, 1, 1)
+theme_override_fonts/font = ExtResource("6_font_chakra_b")
+theme_override_font_sizes/font_size = 17
 theme_override_styles/normal = SubResource("Style_Btn2JNormal")
 theme_override_styles/pressed = SubResource("Style_Btn2JHover")
 theme_override_styles/hover = SubResource("Style_Btn2JHover")
@@ -298,11 +333,13 @@ theme_override_styles/focus = SubResource("Style_Btn2JHover")
 text = "👥  2 JUGADORES"
 
 [node name="BtnSalir" type="Button" parent="UI/Control/MargenUI/VBoxIzquierda/VBoxBotones" unique_id=70410242]
-custom_minimum_size = Vector2(250, 48)
+custom_minimum_size = Vector2(205, 40)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+size_flags_horizontal = 0
+theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
 theme_override_colors/font_hover_color = Color(0, 0.898039, 1, 1)
-theme_override_font_sizes/font_size = 18
+theme_override_fonts/font = ExtResource("6_font_chakra_b")
+theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("Style_BtnSalirNormal")
 theme_override_styles/pressed = SubResource("Style_BtnSalirHover")
 theme_override_styles/hover = SubResource("Style_BtnSalirHover")
@@ -332,7 +369,8 @@ theme_override_constants/separation = 8
 [node name="LblControlesTitulo" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=1220499219]
 layout_mode = 2
 theme_override_colors/font_color = Color(0, 0.898039, 1, 1)
-theme_override_font_sizes/font_size = 15
+theme_override_fonts/font = ExtResource("6_font_chakra_b")
+theme_override_font_sizes/font_size = 14
 text = "⚙ CONTROLES"
 
 [node name="Sep" type="HSeparator" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=1499384975]
@@ -341,37 +379,44 @@ layout_mode = 2
 [node name="LblC1" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=717575492]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.92, 0, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_fonts/font = ExtResource("6_font_chakra_b")
+theme_override_font_sizes/font_size = 12
 text = "— JUGADOR 1 (1 o 2 jugadores) —"
 
 [node name="LblC2" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=869187501]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
+theme_override_fonts/font = ExtResource("7_font_chakra_sb")
+theme_override_font_sizes/font_size = 11
 text = "[ W / A / S / D ]  Mover"
 
 [node name="LblC3" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=1218774202]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
+theme_override_fonts/font = ExtResource("7_font_chakra_sb")
+theme_override_font_sizes/font_size = 11
 text = "[ ESPACIO ]  Derrape   [ SHIFT ]  Turbo   [ E ]  Misil"
 
 [node name="LblC3b" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=180897070]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.6, 0, 0.9, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.8, 0.35, 1, 1)
+theme_override_fonts/font = ExtResource("6_font_chakra_b")
+theme_override_font_sizes/font_size = 12
 text = "— JUGADOR 2 (solo en modo 2 jugadores) —"
 
 [node name="LblC4" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=596446438]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
+theme_override_fonts/font = ExtResource("7_font_chakra_sb")
+theme_override_font_sizes/font_size = 11
 text = "[ ↑ ↓ ← → ]  Mover"
 
 [node name="LblC5" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=2052497674]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
+theme_override_fonts/font = ExtResource("7_font_chakra_sb")
+theme_override_font_sizes/font_size = 11
 text = "[ KP0 ]  Derrape   [ KP1 ]  Turbo   [ KP2 ]  Misil"
 
 [node name="LblC6" type="Label" parent="UI/Control/MargenUI/PanelControles/MargenControles/VBoxControles" unique_id=487607980]
 layout_mode = 2
 theme_override_colors/font_color = Color(0, 0.898039, 1, 0.9)
-theme_override_font_sizes/font_size = 12
+theme_override_fonts/font = ExtResource("7_font_chakra_sb")
+theme_override_font_sizes/font_size = 11
 text = "[ CLIC SOBRE EL CARRO ]  Girar / Inspeccionar"
