@@ -127,7 +127,10 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 		_reproducir_sonido(carro, punto_global, velocidad_impacto)
 
 	var involucra_jugador := carro.is_in_group("jugador") or (es_vehiculo and otro_vehiculo.is_in_group("jugador"))
-	if not involucra_jugador and es_baranda_estatica and carro.has_method("fue_golpeado_por_jugador"):
+	if ConfigJuego.dos_jugadores:
+		# En 2 jugadores solo aplica hitstop compartido cuando ambos jugadores chocan entre sí.
+		involucra_jugador = es_vehiculo and carro.is_in_group("jugador") and otro_vehiculo.is_in_group("jugador")
+	elif not involucra_jugador and es_baranda_estatica and carro.has_method("fue_golpeado_por_jugador"):
 		involucra_jugador = bool(carro.call("fue_golpeado_por_jugador"))
 	if involucra_jugador:
 		var umbral_hitstop := _leer_ajuste(carro, "umbral_hitstop_choque", 15.0)
@@ -149,55 +152,77 @@ static func _procesar_empuje_continuo(carro: CharacterBody3D, otro_vehiculo: Cha
 	otro_vehiculo.set_meta("ultimo_empuje_continuo_por_objeto", registros_otro)
 
 	var delta: float = maxf(carro.get_physics_process_delta_time(), 0.001)
+	var puntaje_carro := _puntaje_empuje_hacia(carro, otro_vehiculo, vel_carro - vel_otro, -normal_plana)
+	var puntaje_otro := _puntaje_empuje_hacia(otro_vehiculo, carro, vel_otro - vel_carro, normal_plana)
+	var ambos_jugadores := carro.is_in_group("jugador") and otro_vehiculo.is_in_group("jugador")
 	var empujador: CharacterBody3D = null
 	var victima: CharacterBody3D = null
 	var dir_empuje_victima: Vector3 = Vector3.ZERO
+	var fuerza_empuje := 18.0
+	var retroceso := 2.5
 
-	# Si el jugador está tocando a un rival y gira/empuja hacia él, se impone en el roce lateral
-	if carro.is_in_group("jugador") and otro_vehiculo.is_in_group("rival"):
-		if _esta_empujando_hacia(carro, otro_vehiculo, vel_carro - vel_otro, -normal_plana):
+	if carro.is_in_group("jugador") and otro_vehiculo.is_in_group("rival") and puntaje_carro > 0.20:
+		empujador = carro
+		victima = otro_vehiculo
+		dir_empuje_victima = -normal_plana
+	elif otro_vehiculo.is_in_group("jugador") and carro.is_in_group("rival") and puntaje_otro > 0.20:
+		empujador = otro_vehiculo
+		victima = carro
+		dir_empuje_victima = normal_plana
+	elif ambos_jugadores:
+		fuerza_empuje = 14.5
+		retroceso = 3.5
+		if puntaje_carro > 0.20 and puntaje_carro >= puntaje_otro + 0.15:
 			empujador = carro
 			victima = otro_vehiculo
 			dir_empuje_victima = -normal_plana
-	elif otro_vehiculo.is_in_group("jugador") and carro.is_in_group("rival"):
-		if _esta_empujando_hacia(otro_vehiculo, carro, vel_otro - vel_carro, normal_plana):
+		elif puntaje_otro > 0.20 and puntaje_otro >= puntaje_carro + 0.15:
 			empujador = otro_vehiculo
 			victima = carro
 			dir_empuje_victima = normal_plana
+		elif puntaje_carro > 0.20 and puntaje_otro > 0.20:
+			# Duelo parejo puerta con puerta entre J1 y J2: roce mutuo con chispas.
+			_aplicar_empuje_en_victima(carro, normal_plana * (6.5 * delta), punto_global, false)
+			_aplicar_empuje_en_victima(otro_vehiculo, -normal_plana * (6.5 * delta), punto_global, false)
+			var rap_duelo := maxf(vel_carro.length(), vel_otro.length())
+			if rap_duelo > 4.0:
+				_emitir_roce_vehicular(carro, otro_vehiculo, punto_global, normal_plana, tangente_vel, rap_duelo)
+			return
 
 	if empujador == null or victima == null:
 		return
 
-	var impulso_frame := dir_empuje_victima * (18.0 * delta)
-	var local_hit: Vector3 = victima.global_transform.basis.inverse() * (punto_global - victima.global_position)
-	var impulso_local: Vector3 = victima.global_transform.basis.inverse() * dir_empuje_victima
-	var torque_yaw := local_hit.z * impulso_local.x - local_hit.x * impulso_local.z
-	if victima.has_method("recibir_empuje_continuo"):
-		victima.call("recibir_empuje_continuo", impulso_frame, torque_yaw * 4.2, empujador.is_in_group("jugador"))
-	else:
-		_agregar_impulso(victima, impulso_frame)
-
-	_agregar_impulso(empujador, -dir_empuje_victima * (2.5 * delta))
+	_aplicar_empuje_en_victima(victima, dir_empuje_victima * (fuerza_empuje * delta), punto_global, empujador.is_in_group("jugador"))
+	_agregar_impulso(empujador, -dir_empuje_victima * (retroceso * delta))
 	_aplicar_perdida(empujador, 0.45 * delta)
 
 	var rap_tang := maxf(vel_carro.length(), vel_otro.length())
 	if rap_tang > 4.0:
 		_emitir_roce_vehicular(empujador, victima, punto_global, normal_plana, tangente_vel, rap_tang)
 
-static func _esta_empujando_hacia(atacante: CharacterBody3D, objetivo: CharacterBody3D, vel_rel: Vector3, dir_a_objetivo: Vector3) -> bool:
-	if vel_rel.dot(dir_a_objetivo) > 0.35:
-		return true
-	if "volante_actual" in atacante:
-		var volante := float(atacante.get("volante_actual"))
-		if absf(volante) > 0.12:
-			var lateral_volante := atacante.global_transform.basis.x * signf(volante)
-			var hacia := (objetivo.global_position - atacante.global_position)
-			hacia.y = 0.0
-			if hacia.length_squared() > 0.01 and lateral_volante.dot(hacia.normalized()) > 0.20:
-				return true
-	if bool(atacante.get("corre")) or bool(atacante.get("en_rebufo")) or float(atacante.get("impulso_rebase")) > 0.05:
-		return true
-	return false
+static func _aplicar_empuje_en_victima(victima: CharacterBody3D, impulso_frame: Vector3, punto_global: Vector3, de_jugador: bool) -> void:
+	var dir_horiz := Vector3(impulso_frame.x, 0.0, impulso_frame.z)
+	var dir_norm := dir_horiz.normalized() if dir_horiz.length_squared() > 0.0001 else Vector3.ZERO
+	var local_hit: Vector3 = victima.global_transform.basis.inverse() * (punto_global - victima.global_position)
+	var impulso_local: Vector3 = victima.global_transform.basis.inverse() * dir_norm
+	var torque_yaw := local_hit.z * impulso_local.x - local_hit.x * impulso_local.z
+	if victima.has_method("recibir_empuje_continuo"):
+		victima.call("recibir_empuje_continuo", impulso_frame, torque_yaw * 4.2, de_jugador)
+	else:
+		_agregar_impulso(victima, impulso_frame)
+
+static func _puntaje_empuje_hacia(atacante: CharacterBody3D, objetivo: CharacterBody3D, vel_rel: Vector3, dir_a_objetivo: Vector3) -> float:
+	var puntaje := clampf(vel_rel.dot(dir_a_objetivo), 0.0, 6.0) * 0.45
+	var volante := _leer_ajuste(atacante, "volante_actual", 0.0)
+	if absf(volante) > 0.12:
+		var lateral_volante := atacante.global_transform.basis.x * signf(volante)
+		var hacia := (objetivo.global_position - atacante.global_position)
+		hacia.y = 0.0
+		if hacia.length_squared() > 0.01 and lateral_volante.dot(hacia.normalized()) > 0.20:
+			puntaje += clampf(absf(volante), 0.15, 1.0) * 1.25
+	if _leer_bool(atacante, "corre") or _leer_bool(atacante, "_turbo_activo") or _leer_bool(atacante, "en_rebufo") or _leer_ajuste(atacante, "impulso_rebase", 0.0) > 0.05:
+		puntaje += 0.85
+	return puntaje
 
 static func _emitir_roce_vehicular(carro: CharacterBody3D, otro: Object, punto: Vector3, normal: Vector3, tangente_vel: Vector3, rapidez: float) -> void:
 	var id_otro := str(otro.get_instance_id())
@@ -344,8 +369,8 @@ static func _jugador_atacando_con_prioridad(jugador: CharacterBody3D, rival: Cha
 	var golpe_lateral := absf(local_hit_rival.x) > 0.40 and absf(local_hit_rival.z) < 1.55
 	var embestida_frontal := hacia_rival_normalizado.dot(frente_jugador) > 0.25 and velocidad_de_cierre >= 1.5
 	var impulso_lateral := absf(velocidad_jugador.dot(jugador.global_transform.basis.x)) > 1.0
-	var maniobra := impulso_lateral or bool(jugador.get("freno_mano_activo")) or absf(float(jugador.get("angulo_deslizamiento"))) > 0.12 or absf(float(jugador.get("volante_actual"))) > 0.14 or absf(float(jugador.get("giro_angular_actual"))) > 0.25
-	var turbo_o_rebufo := bool(jugador.get("corre")) or bool(jugador.get("en_rebufo")) or float(jugador.get("impulso_rebase")) > 0.05
+	var maniobra := impulso_lateral or _leer_bool(jugador, "freno_mano_activo") or absf(_leer_ajuste(jugador, "angulo_deslizamiento", 0.0)) > 0.12 or absf(_leer_ajuste(jugador, "volante_actual", 0.0)) > 0.14 or absf(_leer_ajuste(jugador, "giro_angular_actual", 0.0)) > 0.25
+	var turbo_o_rebufo := _leer_bool(jugador, "corre") or _leer_bool(jugador, "en_rebufo") or _leer_ajuste(jugador, "impulso_rebase", 0.0) > 0.05
 	return turbo_o_rebufo or embestida_frontal or golpe_esquina_trasera or (golpe_lateral and maniobra)
 
 static func _registrar_impacto_pareja(origen: Node, otro: Object, cuadro: int, fuerza: float, cooldown: float) -> bool:
@@ -369,7 +394,16 @@ static func _registrar_impacto_pareja(origen: Node, otro: Object, cuadro: int, f
 	return true
 
 static func _leer_ajuste(nodo: Object, propiedad: String, valor_defecto: float) -> float:
-	return float(nodo.get(propiedad)) if propiedad in nodo else valor_defecto
+	if nodo == null or not (propiedad in nodo):
+		return valor_defecto
+	var val: Variant = nodo.get(propiedad)
+	return float(val) if val != null else valor_defecto
+
+static func _leer_bool(nodo: Object, propiedad: String) -> bool:
+	if nodo == null or not (propiedad in nodo):
+		return false
+	var val: Variant = nodo.get(propiedad)
+	return bool(val) if val != null else false
 
 static func _guardar_impacto(origen: Node, id_otro: String, cuadro: int, fuerza: float) -> void:
 	var registros: Dictionary = origen.get_meta("ultimo_impacto_por_objeto", {})

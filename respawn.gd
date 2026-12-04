@@ -107,6 +107,8 @@ func _frenar_jugador(body: Node3D) -> void:
 		body.detener_sonido_derrape()
 	body.set("avance", Vector3.ZERO)
 	body.set("empuje", Vector3.ZERO)
+	body.set("_empuje_choque_temporal", Vector3.ZERO)
+	body.set("_velocidad_derrape_choque", Vector3.ZERO)
 
 func _on_checkpoint(body: Node3D, pos: Vector3) -> void:
 	if body.is_in_group("jugador"):

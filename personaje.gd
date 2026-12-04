@@ -76,6 +76,7 @@ const COHETE_SCN := preload("res://proyectil_cohete.tscn")
 var multiplicador = 1.0 # 1 = normal, 0.5 = mitad, 0 = quieto
 var empuje = Vector3.ZERO # m/s que se suman (dash, retroceso)
 var _empuje_choque_temporal: Vector3 = Vector3.ZERO
+var _velocidad_derrape_choque: Vector3 = Vector3.ZERO
 var accion = "" # nombre de una animación que pisa idle/walk
 
 var avance = Vector3.ZERO # la parte de la velocidad que dan las teclas
@@ -261,6 +262,7 @@ func _buscar_ruedas() -> void:
 
 func _physics_process(delta):
 	_empuje_choque_temporal = _empuje_choque_temporal.move_toward(Vector3.ZERO, 18.0 * delta)
+	_velocidad_derrape_choque = _velocidad_derrape_choque.move_toward(Vector3.ZERO, 5.2 * delta)
 	_yaw_choque = move_toward(_yaw_choque, 0.0, 6.0 * delta)
 	_roll_choque_velocidad += (-_roll_choque * 30.0 - _roll_choque_velocidad * 8.0) * delta
 	_roll_choque = clampf(_roll_choque + _roll_choque_velocidad * delta, -inclinacion_impacto_max, inclinacion_impacto_max)
@@ -566,8 +568,8 @@ func _physics_process(delta):
 	var nueva_vel: Vector3 = v_fwd * comp_fwd + v_lat * comp_lat
 	avance.x = nueva_vel.x
 	avance.z = nueva_vel.z
-	velocity.x = nueva_vel.x + empuje.x + _empuje_choque_temporal.x
-	velocity.z = nueva_vel.z + empuje.z + _empuje_choque_temporal.z
+	velocity.x = nueva_vel.x + empuje.x + _empuje_choque_temporal.x + _velocidad_derrape_choque.x
+	velocity.z = nueva_vel.z + empuje.z + _empuje_choque_temporal.z + _velocidad_derrape_choque.z
 	
 	# Pegado firme al suelo: en pendientes, bajadas y crestas el carro sigue la superficie y no "flota"
 	if sobre_pista and dist_piso < 2.5 and normal_piso.y > 0.25:
@@ -931,15 +933,33 @@ func agregar_impulso_choque(impulso: Vector3) -> void:
 func aplicar_perdida_choque(perdida_ms: float) -> void:
 	rapidez_actual = move_toward(rapidez_actual, 0.0, maxf(perdida_ms, 0.0))
 
-## Reacción corta al choque: yaw por brazo de palanca y pose visual elástica.
-func recibir_impacto_vehicular(_impulso: Vector3, torque_yaw: float, velocidad_impacto: float, local_hit: Vector3, punto_global: Vector3, es_victima: bool) -> void:
-	var impacto := clampf((velocidad_impacto - 2.0) / 18.0, 0.0, 1.0)
+## Empuje sostenido puerta con puerta entre jugadores o contra rivales.
+func recibir_empuje_continuo(impulso_frame: Vector3, torque_yaw: float, _de_jugador: bool = false) -> void:
+	var horiz := Vector3(impulso_frame.x, 0.0, impulso_frame.z)
+	_velocidad_derrape_choque += horiz * 0.90
+	if _velocidad_derrape_choque.length() > 8.0:
+		_velocidad_derrape_choque = _velocidad_derrape_choque.normalized() * 8.0
+	_empuje_choque_temporal += horiz * 0.35
+	_yaw_choque = clampf(_yaw_choque + torque_yaw * 0.04, -1.2, 1.2)
+	var lado := signf(horiz.dot(global_transform.basis.x))
+	if absf(lado) > 0.1:
+		_roll_choque_velocidad -= lado * 0.12
+	if camara and camara.has_method("aplicar_impacto"):
+		camara.call("aplicar_impacto", 0.12, horiz)
+
+## Reacción corta al choque: yaw por brazo de palanca, deslizamiento lateral y pose elástica.
+func recibir_impacto_vehicular(impulso: Vector3, torque_yaw: float, velocidad_impacto: float, local_hit: Vector3, punto_global: Vector3, es_victima: bool) -> void:
+	var impacto := clampf((velocidad_impacto - 1.5) / 18.0, 0.0, 1.0)
+	var horiz := Vector3(impulso.x, 0.0, impulso.z)
+	_velocidad_derrape_choque += horiz * (0.72 if es_victima else 0.30)
+	if _velocidad_derrape_choque.length() > 8.5:
+		_velocidad_derrape_choque = _velocidad_derrape_choque.normalized() * 8.5
 	_yaw_choque = clampf(_yaw_choque + torque_yaw * ganancia_yaw_impacto, -1.4, 1.4)
 	var lado := signf(local_hit.x) if absf(local_hit.x) > 0.15 else signf(torque_yaw)
 	_roll_choque_velocidad += lado * lerpf(0.6, 2.0, impacto) * (1.0 if es_victima else 0.65)
 	_pitch_choque = clampf(_pitch_choque + clampf((0.7 - punto_global.y + global_position.y) * impacto * 0.08, -0.12, 0.12), -0.22, 0.22)
 	if camara and camara.has_method("aplicar_impacto"):
-		camara.call("aplicar_impacto", impacto, _impulso)
+		camara.call("aplicar_impacto", impacto, impulso)
 
 ## Las barreras también deben inclinar el modelo y comunicar el golpe a su cámara.
 func recibir_impacto_barrera(velocidad_cierre: float, normal: Vector3, _punto_global: Vector3, _es_barrera: bool = false) -> void:
