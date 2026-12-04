@@ -95,10 +95,10 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 			_notificar_impacto(jugador, punto_global, impulso_jugador, maxf(velocidad_impacto * 0.40, 1.8), false)
 			_notificar_impacto(rival, punto_global, impulso_rival, maxf(velocidad_impacto, fuerza * 2.2), true)
 		else:
-			# Quien embiste con más momentum mantiene mejor trayectoria; quien recibe cede espacio.
-			var peso_cierre_carro := maxf(0.0, -velocidad_previa.dot(normal_plana))
-			var peso_cierre_otro := maxf(0.0, velocidad_otro.dot(normal_plana))
-			var carro_es_victima := peso_cierre_otro > peso_cierre_carro + 0.5
+			# Quien embiste con más intención/momentum mantiene mejor trayectoria; quien recibe cede espacio.
+			var puntaje_carro := _puntaje_empuje_hacia(carro, otro_vehiculo, velocidad_previa - velocidad_otro, -normal_plana)
+			var puntaje_otro := _puntaje_empuje_hacia(otro_vehiculo, carro, velocidad_otro - velocidad_previa, normal_plana)
+			var carro_es_victima := puntaje_otro > puntaje_carro + 0.20
 			var mult_carro := 1.05 if carro_es_victima else 0.45
 			var mult_otro := 0.45 if carro_es_victima else 1.05
 			var impulso_final_carro := normal_plana * (fuerza * mult_carro)
@@ -161,14 +161,28 @@ static func _procesar_empuje_continuo(carro: CharacterBody3D, otro_vehiculo: Cha
 	var fuerza_empuje := 18.0
 	var retroceso := 2.5
 
-	if carro.is_in_group("jugador") and otro_vehiculo.is_in_group("rival") and puntaje_carro > 0.20:
-		empujador = carro
-		victima = otro_vehiculo
-		dir_empuje_victima = -normal_plana
-	elif otro_vehiculo.is_in_group("jugador") and carro.is_in_group("rival") and puntaje_otro > 0.20:
-		empujador = otro_vehiculo
-		victima = carro
-		dir_empuje_victima = normal_plana
+	if carro.is_in_group("jugador") and otro_vehiculo.is_in_group("rival"):
+		if puntaje_carro > 0.20 and puntaje_carro >= puntaje_otro - 0.10:
+			empujador = carro
+			victima = otro_vehiculo
+			dir_empuje_victima = -normal_plana
+		elif otro_vehiculo.has_method("esta_atacando_embestida") and bool(otro_vehiculo.call("esta_atacando_embestida")) and puntaje_otro > puntaje_carro + 0.20:
+			empujador = otro_vehiculo
+			victima = carro
+			dir_empuje_victima = normal_plana
+			fuerza_empuje = 11.5
+			retroceso = 3.5
+	elif otro_vehiculo.is_in_group("jugador") and carro.is_in_group("rival"):
+		if puntaje_otro > 0.20 and puntaje_otro >= puntaje_carro - 0.10:
+			empujador = otro_vehiculo
+			victima = carro
+			dir_empuje_victima = normal_plana
+		elif carro.has_method("esta_atacando_embestida") and bool(carro.call("esta_atacando_embestida")) and puntaje_carro > puntaje_otro + 0.20:
+			empujador = carro
+			victima = otro_vehiculo
+			dir_empuje_victima = -normal_plana
+			fuerza_empuje = 11.5
+			retroceso = 3.5
 	elif ambos_jugadores:
 		fuerza_empuje = 14.5
 		retroceso = 3.5
@@ -371,6 +385,13 @@ static func _jugador_atacando_con_prioridad(jugador: CharacterBody3D, rival: Cha
 	var impulso_lateral := absf(velocidad_jugador.dot(jugador.global_transform.basis.x)) > 1.0
 	var maniobra := impulso_lateral or _leer_bool(jugador, "freno_mano_activo") or absf(_leer_ajuste(jugador, "angulo_deslizamiento", 0.0)) > 0.12 or absf(_leer_ajuste(jugador, "volante_actual", 0.0)) > 0.14 or absf(_leer_ajuste(jugador, "giro_angular_actual", 0.0)) > 0.25
 	var turbo_o_rebufo := _leer_bool(jugador, "corre") or _leer_bool(jugador, "en_rebufo") or _leer_ajuste(jugador, "impulso_rebase", 0.0) > 0.05
+	if rival.has_method("esta_atacando_embestida") and bool(rival.call("esta_atacando_embestida")) and not turbo_o_rebufo:
+		var local_hit_jugador: Vector3 = jugador.global_transform.basis.inverse() * (punto_global - jugador.global_position)
+		var pit_al_jugador := local_hit_jugador.z > 0.20 and absf(local_hit_jugador.x) > 0.28
+		var puntaje_rival := _puntaje_empuje_hacia(rival, jugador, velocidad_rival - velocidad_jugador, -hacia_rival_normalizado)
+		var puntaje_jugador := _puntaje_empuje_hacia(jugador, rival, velocidad_jugador - velocidad_rival, hacia_rival_normalizado)
+		if pit_al_jugador or puntaje_rival > puntaje_jugador + 0.20:
+			return false
 	return turbo_o_rebufo or embestida_frontal or golpe_esquina_trasera or (golpe_lateral and maniobra)
 
 static func _registrar_impacto_pareja(origen: Node, otro: Object, cuadro: int, fuerza: float, cooldown: float) -> bool:

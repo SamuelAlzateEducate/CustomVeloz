@@ -122,6 +122,12 @@ var reloj_lento: float = 0.0
 var reloj_onda: float = 15.0
 var _cooldown_choque: float = 0.0
 var _ya_rebaso_aviso: bool = false
+var _embestida_timer: float = 0.0
+var _cooldown_embestida: float = 4.0
+var _eval_embestida_timer: float = 0.5
+var _modo_ataque_pit: bool = false
+var _objetivo_embestida: Node3D = null
+var volante_actual: float = 0.0
 
 # --- Efectos Visuales ---
 var _llamas_turbo: Array[MeshInstance3D] = []
@@ -228,6 +234,14 @@ func _physics_process(delta: float) -> void:
 	_stun_timer = maxf(_stun_timer - delta, 0.0)
 	_bloqueo_ia_choque_timer = maxf(_bloqueo_ia_choque_timer - delta, 0.0)
 	_ultimo_golpe_jugador_timer = maxf(_ultimo_golpe_jugador_timer - delta, 0.0)
+	_cooldown_embestida = maxf(_cooldown_embestida - delta, 0.0)
+	_eval_embestida_timer = maxf(_eval_embestida_timer - delta, 0.0)
+	if _embestida_timer > 0.0:
+		_embestida_timer = maxf(_embestida_timer - delta, 0.0)
+		if _embestida_timer <= 0.0:
+			_objetivo_embestida = null
+			if estado == Estado.EMPUJAR:
+				estado = Estado.CORRER
 	_stun_intensidad = clampf(_stun_timer / maxf(_stun_duracion_total, 0.001), 0.0, 1.0)
 	_yaw_choque = move_toward(_yaw_choque, 0.0, amortiguacion_yaw_impacto * delta)
 	var agarre_actual := lerpf(9.5, agarre_lateral_stun, _stun_intensidad)
@@ -294,10 +308,12 @@ func _physics_process(delta: float) -> void:
 	
 	# 3. Escaneo sensorial de obstáculos frontales, chicanas y rebase
 	_escanear_entorno(delta)
+	_evaluar_oportunidad_embestida()
 	
 	# 4. Navegación y Volante (Pure Pursuit + Evasión sensorial)
 	var volante: float = _calcular_volante(delta)
 	var autoridad_direccion := lerpf(1.0, autoridad_direccion_stun, _stun_intensidad)
+	volante_actual = clampf(-volante * autoridad_direccion, -1.0, 1.0)
 	
 	# 5. Reducción mínima de velocidad en curvas cerradas o tráfico para mantener presión alta
 	var factor_curva: float = 1.0
@@ -326,7 +342,9 @@ func _physics_process(delta: float) -> void:
 		tope = maxf(tope, velocidad_maxima * _factor_rubber_band) * 1.32
 		_aceleracion_actual = aceleracion * 2.6
 	elif estado == Estado.EMPUJAR:
-		tope *= 1.06
+		tope *= 1.08
+	elif _stun_timer <= 0.0 and _embestida_timer <= 0.0:
+		estado = Estado.CORRER
 	if _stun_intensidad > 0.0 and reloj_impactado <= 0.0:
 		# La IA deja de pelear contra el empuje y conserva casi toda su velocidad.
 		_aceleracion_actual *= lerpf(1.0, 0.28, _stun_intensidad)
@@ -470,15 +488,24 @@ func _calcular_volante(delta: float) -> float:
 	var peso_raycasts: float = 0.4 if nav_ok else 1.0
 	volante = clampf(volante + (_sesgo_evasion_volante + _empuje_lateral_muro) * peso_raycasts, -1.0, 1.0)
 	
-	# Embestida intencional si algún jugador está rueda a rueda (no si está aturdido/recibiendo empuje)
-	var j_cerca := _jugador_cercano(8.5)
-	if is_instance_valid(j_cerca) and reloj_impactado <= 0.0 and _urgencia_evasion < 0.25 and _stun_timer <= 0.0 and _bloqueo_ia_choque_timer <= 0.0:
-		var a_jug: Vector3 = j_cerca.global_position - global_position
-		var local_j: Vector3 = transform.basis.inverse() * a_jug
-		if absf(local_j.z) < 5.2 and absf(local_j.x) < 5.0:
-			var sesgo_choque: float = clampf(-local_j.x * 0.95, -0.82, 0.82)
+	# Embestida oportunista e intencional (solo durante ventana activa _embestida_timer)
+	if _embestida_timer > 0.0 and is_instance_valid(_objetivo_embestida) and reloj_impactado <= 0.0 and _urgencia_evasion < 0.30 and _stun_timer <= 0.0 and _bloqueo_ia_choque_timer <= 0.0:
+		var punto_ataque: Vector3 = _objetivo_embestida.global_position
+		if _modo_ataque_pit:
+			# Apuntar a la esquina trasera del jugador para desequilibrar la cola
+			punto_ataque += _objetivo_embestida.global_transform.basis.z * 1.35
+		else:
+			# Apuntar a la puerta lateral adelantando un poco el morro
+			punto_ataque -= _objetivo_embestida.global_transform.basis.z * 0.55
+		var a_obj: Vector3 = punto_ataque - global_position
+		var local_obj: Vector3 = transform.basis.inverse() * a_obj
+		if absf(local_obj.z) < 7.0 and absf(local_obj.x) < 5.5:
+			var sesgo_choque: float = clampf(-local_obj.x * 0.72, -0.70, 0.70)
 			volante = clampf(volante + sesgo_choque * agresividad, -1.0, 1.0)
 			estado = Estado.EMPUJAR
+		else:
+			_embestida_timer = 0.0
+			_objetivo_embestida = null
 	
 	return volante
 
@@ -643,6 +670,38 @@ func agregar_impulso_choque(impulso: Vector3) -> void:
 func aplicar_perdida_choque(perdida_ms: float) -> void:
 	velocidad_actual = move_toward(velocidad_actual, 0.0, maxf(perdida_ms, 0.0))
 
+func esta_atacando_embestida() -> bool:
+	return _embestida_timer > 0.0 and _stun_timer <= 0.0 and _bloqueo_ia_choque_timer <= 0.0 and reloj_impactado <= 0.0
+
+func _evaluar_oportunidad_embestida() -> void:
+	if _embestida_timer > 0.0:
+		if _stun_timer > 0.0 or _bloqueo_ia_choque_timer > 0.0 or reloj_impactado > 0.0 or _urgencia_evasion > 0.34 or _maniobra_reversa or not is_instance_valid(_objetivo_embestida):
+			_embestida_timer = 0.0
+			_objetivo_embestida = null
+			_cooldown_embestida = maxf(_cooldown_embestida, 5.0)
+			if estado == Estado.EMPUJAR:
+				estado = Estado.CORRER
+		return
+
+	if _cooldown_embestida > 0.0 or _eval_embestida_timer > 0.0 or agresividad <= 0.05:
+		return
+	if _stun_timer > 0.0 or _bloqueo_ia_choque_timer > 0.0 or reloj_impactado > 0.0 or _urgencia_evasion > 0.22 or _maniobra_reversa or _takedown_activo:
+		return
+
+	_eval_embestida_timer = 0.65
+	var j_cerca := _jugador_cercano(9.5)
+	if not is_instance_valid(j_cerca):
+		return
+	var a_jug: Vector3 = j_cerca.global_position - global_position
+	var local_j: Vector3 = transform.basis.inverse() * a_jug
+	if local_j.z < -7.0 or local_j.z > 2.5 or absf(local_j.x) < 1.1 or absf(local_j.x) > 4.6:
+		return
+	if randf() < clampf(0.62 * agresividad, 0.0, 0.90):
+		_objetivo_embestida = j_cerca
+		_modo_ataque_pit = local_j.z < -1.4
+		_embestida_timer = randf_range(0.95, 1.50)
+		_cooldown_embestida = randf_range(6.0, 10.5)
+
 func fue_golpeado_por_jugador() -> bool:
 	return _ultimo_golpe_jugador_timer > 0.0
 
@@ -691,6 +750,11 @@ func recibir_impacto_vehicular(impulso: Vector3, torque_yaw: float, velocidad_im
 	if es_victima:
 		_ultimo_golpe_jugador_timer = 2.6
 		_bloqueo_ia_choque_timer = maxf(_bloqueo_ia_choque_timer, 0.55)
+		_embestida_timer = 0.0
+		_objetivo_embestida = null
+	elif _embestida_timer > 0.0:
+		# Terminar la maniobra poco después de acertar el toque y retomar la carrera normal
+		_embestida_timer = minf(_embestida_timer, 0.28)
 	_sincronizar_carril_actual()
 	if velocidad_impacto < velocidad_min_stun:
 		if es_victima and velocidad_impacto >= 1.2:
@@ -886,7 +950,7 @@ func _escanear_entorno(delta: float) -> void:
 		ray_params.exclude = [self]
 		var hit: Dictionary = espacio.intersect_ray(ray_params)
 		
-		if not hit.is_empty():
+		if not hit.is_empty() and (_embestida_timer <= 0.0 or hit.get("collider") != _objetivo_embestida):
 			var normal_hit: Vector3 = hit.get("normal", Vector3.UP)
 			# Ignorar suelo horizontal (pista llana)
 			if normal_hit.y <= 0.65:
@@ -904,7 +968,7 @@ func _escanear_entorno(delta: float) -> void:
 	var presion_izq: float = 0.0
 	var presion_der: float = 0.0
 	
-	if not hit_lat_izq.is_empty():
+	if not hit_lat_izq.is_empty() and (_embestida_timer <= 0.0 or hit_lat_izq.get("collider") != _objetivo_embestida):
 		var n_i: Vector3 = hit_lat_izq.get("normal", Vector3.ZERO)
 		if n_i.y < 0.6:
 			var d: float = (hit_lat_izq["position"] - origen).length()
@@ -913,7 +977,7 @@ func _escanear_entorno(delta: float) -> void:
 			if _stun_timer <= 0.0 and _bloqueo_ia_choque_timer <= 0.0:
 				_desplazamiento_objetivo = clampf(_desplazamiento_objetivo + presion_izq * 3.5 * delta * 60.0, -5.0, 5.0)
 	
-	if not hit_lat_der.is_empty():
+	if not hit_lat_der.is_empty() and (_embestida_timer <= 0.0 or hit_lat_der.get("collider") != _objetivo_embestida):
 		var n_d: Vector3 = hit_lat_der.get("normal", Vector3.ZERO)
 		if n_d.y < 0.6:
 			var d: float = (hit_lat_der["position"] - origen).length()
@@ -963,7 +1027,7 @@ func _escanear_entorno(delta: float) -> void:
 	
 	# ---- DINÁMICA DE REBASE Y AMAGUES CON EL JUGADOR ----
 	var j_combat := _jugador_cercano(24.0)
-	if is_instance_valid(j_combat) and reloj_impactado <= 0.0 and not _maniobra_reversa and puede_ajustar_carril:
+	if is_instance_valid(j_combat) and reloj_impactado <= 0.0 and not _maniobra_reversa and puede_ajustar_carril and (_embestida_timer <= 0.0 or j_combat != _objetivo_embestida):
 		var a_jug: Vector3 = j_combat.global_position - global_position
 		a_jug.y = 0.0
 		var dist_jug: float = a_jug.length()
