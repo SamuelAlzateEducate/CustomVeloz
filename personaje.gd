@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const RESPUESTA_IMPACTO := preload("res://impacto_vehicular.gd")
+
 # ---- Nivel 3: estados con un número cada uno (CustomVeloz) ----
 enum Estado { QUIETO, ANDANDO, NITRO }
 # El número de cada estado es su rapidez máxima en km/h, en el orden del enum
@@ -14,6 +16,18 @@ const COHETE_SCN := preload("res://proyectil_cohete.tscn")
 
 ## Jugador 1 usa WASD+SHIFT+ESPACIO+E; Jugador 2 usa Flechas+KP1+KP0+KP2
 @export var jugador_id: int = 1
+
+@export_group("Impactos arcade")
+@export var umbral_cierre_impacto: float = 2.2
+@export var ganancia_impulso_impacto: float = 0.12
+@export var impulso_maximo_impacto: float = 2.8
+@export var cooldown_impacto_pareja: float = 0.16
+@export var perdida_velocidad_impacto: float = 0.08
+@export_range(0.0, 0.5, 0.01) var ganancia_yaw_impacto: float = 0.12
+@export_range(0.0, 0.8, 0.01) var inclinacion_impacto_max: float = 0.42
+@export_range(0.0, 0.08, 0.005) var duracion_hitstop_choque: float = 0.03
+@export var umbral_hitstop_choque: float = 15.0
+@export_range(0.04, 0.4, 0.01) var escala_hitstop_choque: float = 0.10
 
 @export var estado := Estado.QUIETO
 
@@ -60,6 +74,7 @@ const COHETE_SCN := preload("res://proyectil_cohete.tscn")
 # Los tres enchufes (otros scripts los cambian; no se borran)
 var multiplicador = 1.0 # 1 = normal, 0.5 = mitad, 0 = quieto
 var empuje = Vector3.ZERO # m/s que se suman (dash, retroceso)
+var _empuje_choque_temporal: Vector3 = Vector3.ZERO
 var accion = "" # nombre de una animación que pisa idle/walk
 
 var avance = Vector3.ZERO # la parte de la velocidad que dan las teclas
@@ -101,6 +116,10 @@ var angulo_ruedas_actual: float = 0.0
 var rotacion_rodaje: float = 0.0
 var roll_chasis: float = 0.0
 var pitch_chasis: float = 0.0
+var _yaw_choque: float = 0.0
+var _roll_choque: float = 0.0
+var _roll_choque_velocidad: float = 0.0
+var _pitch_choque: float = 0.0
 var esta_derrapando: bool = false
 var intensidad_derrape: float = 0.0
 var comp_lateral_actual: float = 0.0
@@ -240,6 +259,11 @@ func _buscar_ruedas() -> void:
 				rueda_tras_der = tras_a
 
 func _physics_process(delta):
+	_empuje_choque_temporal = _empuje_choque_temporal.move_toward(Vector3.ZERO, 18.0 * delta)
+	_yaw_choque = move_toward(_yaw_choque, 0.0, 6.0 * delta)
+	_roll_choque_velocidad += (-_roll_choque * 30.0 - _roll_choque_velocidad * 8.0) * delta
+	_roll_choque = clampf(_roll_choque + _roll_choque_velocidad * delta, -inclinacion_impacto_max, inclinacion_impacto_max)
+	_pitch_choque = move_toward(_pitch_choque, 0.0, 1.2 * delta)
 	_actualizar_mejoras(delta)
 	_actualizar_cohete(delta)
 	_actualizar_rebufo(delta)
@@ -438,7 +462,7 @@ func _physics_process(delta):
 		giro_angular_actual += clampf(par, -40.0, 40.0) * delta
 	if absf(rapidez_actual) < 0.05:
 		giro_angular_actual = 0.0
-	rotate_y(giro_angular_actual * delta)
+	rotate_y((giro_angular_actual + _yaw_choque) * delta)
 	
 	# 5. ADAPTACIÓN SUAVE A LA INCLINACIÓN DEL SUELO Y PEGADO A LA PENDIENTE
 	var space_state := get_world_3d().direct_space_state
@@ -541,8 +565,8 @@ func _physics_process(delta):
 	var nueva_vel: Vector3 = v_fwd * comp_fwd + v_lat * comp_lat
 	avance.x = nueva_vel.x
 	avance.z = nueva_vel.z
-	velocity.x = nueva_vel.x + empuje.x
-	velocity.z = nueva_vel.z + empuje.z
+	velocity.x = nueva_vel.x + empuje.x + _empuje_choque_temporal.x
+	velocity.z = nueva_vel.z + empuje.z + _empuje_choque_temporal.z
 	
 	# Pegado firme al suelo: en pendientes, bajadas y crestas el carro sigue la superficie y no "flota"
 	if sobre_pista and dist_piso < 2.5 and normal_piso.y > 0.25:
@@ -585,15 +609,17 @@ func _physics_process(delta):
 		# Giro extra de la carrocería (solo visual) para que el ángulo del derrape se note: la cola se ve salir más que en la física
 		var yaw_visual_obj := clampf(angulo_deslizamiento * exageracion_visual_derrape * derrape_f, -0.35, 0.35)
 		yaw_visual_actual = lerpf(yaw_visual_actual, yaw_visual_obj, clampf(8.0 * delta, 0.0, 1.0))
-		modelo_nodo.rotation = Vector3(pitch_chasis, PI + yaw_visual_actual, roll_chasis)
+		modelo_nodo.rotation = Vector3(pitch_chasis + _pitch_choque, PI + yaw_visual_actual, roll_chasis + _roll_choque)
 	
 	# Ejecutar movimiento físico
+	var velocidad_previa_impacto: Vector3 = velocity
 	move_and_slide()
 	
 	# Empuje físico dinámico a obstáculos (conos RigidBody3D)
 	for i in get_slide_collision_count():
 		var col := get_slide_collision(i)
 		var collider := col.get_collider()
+		RESPUESTA_IMPACTO.procesar(self, col, velocidad_previa_impacto)
 		if collider is RigidBody3D:
 			if collider.has_method("al_chocar"):
 				collider.al_chocar(self)
@@ -892,6 +918,40 @@ func recibir_impacto() -> void:
 	# Sonido de impacto
 	_sonido_impacto_jugador()
 	print("[cohete] ¡Jugador ", jugador_id, " impactado! Trompo ", _impacto_dura, "s")
+
+## Empuje corto reservado para contactos físicos; no modifica la lógica de conducción.
+func agregar_impulso_choque(impulso: Vector3) -> void:
+	_empuje_choque_temporal += impulso
+
+## Pérdida de velocidad aplicada solo al comienzo de un impacto.
+func aplicar_perdida_choque(perdida_ms: float) -> void:
+	rapidez_actual = move_toward(rapidez_actual, 0.0, maxf(perdida_ms, 0.0))
+
+## Reacción corta al choque: yaw por brazo de palanca y pose visual elástica.
+func recibir_impacto_vehicular(_impulso: Vector3, torque_yaw: float, velocidad_impacto: float, local_hit: Vector3, punto_global: Vector3, es_victima: bool) -> void:
+	var impacto := clampf((velocidad_impacto - 2.0) / 18.0, 0.0, 1.0)
+	_yaw_choque = clampf(_yaw_choque + torque_yaw * ganancia_yaw_impacto, -1.4, 1.4)
+	var lado := signf(local_hit.x) if absf(local_hit.x) > 0.15 else signf(torque_yaw)
+	_roll_choque_velocidad += lado * lerpf(0.6, 2.0, impacto) * (1.0 if es_victima else 0.65)
+	_pitch_choque = clampf(_pitch_choque + clampf((0.7 - punto_global.y + global_position.y) * impacto * 0.08, -0.12, 0.12), -0.22, 0.22)
+	if camara and camara.has_method("aplicar_impacto"):
+		camara.call("aplicar_impacto", impacto, _impulso)
+
+## Las barreras también deben inclinar el modelo y comunicar el golpe a su cámara.
+func recibir_impacto_barrera(velocidad_cierre: float, normal: Vector3, _punto_global: Vector3, _es_barrera: bool = false) -> void:
+	var impacto := clampf((velocidad_cierre - 2.0) / 18.0, 0.0, 1.0)
+	var lado := signf(normal.dot(global_transform.basis.x))
+	_roll_choque_velocidad += lado * lerpf(0.5, 1.7, impacto)
+	_pitch_choque = clampf(_pitch_choque + impacto * 0.08, -0.22, 0.22)
+	if camara and camara.has_method("aplicar_impacto"):
+		camara.call("aplicar_impacto", impacto, normal)
+
+## Castigo moderado de una barrera pesada: conserva la respuesta original del auto.
+func impactar_barrera_pesada(perdida_ms: float = 2.78) -> void:
+	if rapidez_actual >= 0.0:
+		rapidez_actual = maxf(rapidez_actual - perdida_ms, 0.0)
+	else:
+		rapidez_actual = minf(rapidez_actual + perdida_ms, 0.0)
 
 func _animar_trompo_impacto() -> void:
 	var mod := get_node_or_null("Modelo")

@@ -1,5 +1,7 @@
 extends CharacterBody3D
 
+const RESPUESTA_IMPACTO := preload("res://impacto_vehicular.gd")
+
 ## Rival AI - Sistema de Conducción Competitiva y Combate Arcade
 ## Diseñado para emular el comportamiento de un jugador real en pista:
 ##  1. Rubber-band adaptativo: regula dinámicamente la velocidad según la distancia relativa
@@ -25,6 +27,33 @@ enum Estado { CORRER, REBASAR, EMPUJAR, TURBO, IMPACTADO, LENTO, REVERSA }
 @export var distancia_llegada: float = 5.0    # metros para avanzar al próximo waypoint
 @export var agresividad: float = 1.0         # 0.0 a 1.0 (nivel de hostilidad y empuje)
 
+@export_group("PIT y descontrol")
+@export var umbral_cierre_impacto: float = 2.2
+@export var ganancia_impulso_impacto: float = 0.12
+@export var impulso_maximo_impacto: float = 2.8
+@export var cooldown_impacto_pareja: float = 0.16
+@export var perdida_velocidad_impacto: float = 0.08
+@export var velocidad_min_stun: float = 5.0
+@export var duracion_stun_min: float = 0.24
+@export var duracion_stun_max: float = 0.72
+@export_range(0.0, 1.0, 0.01) var autoridad_direccion_stun: float = 0.10
+@export var agarre_lateral_stun: float = 2.4
+@export var amortiguacion_yaw_impacto: float = 4.8
+@export var ganancia_yaw_pit: float = 0.16
+@export var yaw_impacto_maximo: float = 2.8
+
+@export_group("Takedown y recuperación")
+@export var umbral_takedown_velocidad: float = 20.0
+@export var umbral_takedown_barrera: float = 12.0
+@export var umbral_takedown_yaw: float = 1.4
+@export var duracion_takedown: float = 1.35
+@export var impulso_vertical_takedown: float = 3.4
+
+@export_group("Game Feel")
+@export_range(0.0, 0.08, 0.005) var duracion_hitstop_choque: float = 0.03
+@export var umbral_hitstop_choque: float = 15.0
+@export_range(0.04, 0.4, 0.01) var escala_hitstop_choque: float = 0.10
+
 # --- Tiempos y Castigos (compatibilidad) ---
 @export var radio_onda: float = 5.0
 @export var recarga_onda: float = 5.0
@@ -39,6 +68,19 @@ var vueltas: int = 0
 # --- Estado Interno ---
 var estado: Estado = Estado.CORRER
 var velocidad_actual: float = 0.0
+var _empuje_choque_temporal: Vector3 = Vector3.ZERO
+var _velocidad_derrape_impacto: Vector3 = Vector3.ZERO
+var _yaw_choque: float = 0.0
+var _stun_timer: float = 0.0
+var _stun_intensidad: float = 0.0
+var _stun_duracion_total: float = 0.0
+var _roll_choque: float = 0.0
+var _pitch_choque: float = 0.0
+var _takedown_activo: bool = false
+var _takedown_timer: float = 0.0
+var _takedown_yaw: float = 0.0
+var _ultima_posicion_segura: Vector3 = Vector3.ZERO
+var _ultima_rotacion_segura: Vector3 = Vector3.ZERO
 var _velocidad_objetivo: float = 25.5
 var _aceleracion_actual: float = 8.5
 var _factor_rubber_band: float = 1.0
@@ -96,6 +138,8 @@ func _ready() -> void:
 	floor_constant_speed = true
 	collision_layer = 8
 	collision_mask = 1 | 2 | 8 # Capa 1 (pista y jugador) + Capa 2 (obstáculos) + Capa 8 (rivales)
+	_ultima_posicion_segura = global_position
+	_ultima_rotacion_segura = rotation
 	
 	_modelo = get_node_or_null("Modelo")
 	if _modelo:
@@ -177,6 +221,17 @@ func _jugador_cercano(max_dist: float = 999999.0) -> Node3D:
 	return mejor_j
 
 func _physics_process(delta: float) -> void:
+	_empuje_choque_temporal = _empuje_choque_temporal.move_toward(Vector3.ZERO, 18.0 * delta)
+	_stun_timer = maxf(_stun_timer - delta, 0.0)
+	_stun_intensidad = clampf(_stun_timer / maxf(_stun_duracion_total, 0.001), 0.0, 1.0)
+	_yaw_choque = move_toward(_yaw_choque, 0.0, amortiguacion_yaw_impacto * delta)
+	var agarre_actual := lerpf(9.5, agarre_lateral_stun, _stun_intensidad)
+	_velocidad_derrape_impacto = _velocidad_derrape_impacto.move_toward(Vector3.ZERO, agarre_actual * delta)
+	_roll_choque = move_toward(_roll_choque, 0.0, (1.8 + agarre_actual) * delta)
+	_pitch_choque = move_toward(_pitch_choque, 0.0, (1.5 + agarre_actual) * delta)
+	if _takedown_activo:
+		_procesar_takedown(delta)
+		return
 	# Manejo de Maniobra de Reversa (desatasco inteligente si chocó con un muro/barrera)
 	if _maniobra_reversa:
 		estado = Estado.REVERSA
@@ -192,11 +247,12 @@ func _physics_process(delta: float) -> void:
 			# Retroceder brevemente con suave corrección angular (sin dar media vuelta)
 			rotate_y(_giro_reversa * 1.0 * delta)
 			velocity += get_gravity() * delta
-			var atras_vec: Vector3 = transform.basis.z * 6.5
+			var atras_vec: Vector3 = transform.basis.z * 6.5 + _empuje_choque_temporal
 			velocity.x = atras_vec.x
 			velocity.z = atras_vec.z
+			var velocidad_previa_reversa: Vector3 = velocity
 			move_and_slide()
-			_procesar_colisiones_fisicas()
+			_procesar_colisiones_fisicas(velocidad_previa_reversa)
 			return
 
 	# Refrescar referencia al jugador periódicamente si es necesario
@@ -236,6 +292,7 @@ func _physics_process(delta: float) -> void:
 	
 	# 4. Navegación y Volante (Pure Pursuit + Evasión sensorial)
 	var volante: float = _calcular_volante(delta)
+	var autoridad_direccion := lerpf(1.0, autoridad_direccion_stun, _stun_intensidad)
 	
 	# 5. Reducción mínima de velocidad en curvas cerradas o tráfico para mantener presión alta
 	var factor_curva: float = 1.0
@@ -265,17 +322,20 @@ func _physics_process(delta: float) -> void:
 		_aceleracion_actual = aceleracion * 2.6
 	elif estado == Estado.EMPUJAR:
 		tope *= 1.06
+	if _stun_intensidad > 0.0 and reloj_impactado <= 0.0:
+		# La IA deja de pelear contra el empuje y conserva casi toda su velocidad.
+		_aceleracion_actual *= lerpf(1.0, 0.28, _stun_intensidad)
 	
 	_velocidad_objetivo = tope
 	velocidad_actual = move_toward(velocidad_actual, _velocidad_objetivo, _aceleracion_actual * delta)
 	
 	# 6. Rotación y Dirección
 	var proporcion_giro: float = clampf(velocidad_actual / velocidad_maxima, 0.0, 1.3)
-	rotate_y(volante * velocidad_giro * proporcion_giro * delta)
+	rotate_y((volante * autoridad_direccion * velocidad_giro * proporcion_giro + _yaw_choque) * delta)
 	
 	# 7. Vectores de movimiento y gravedad
 	velocity += get_gravity() * delta
-	var adelante_vec: Vector3 = -transform.basis.z * velocidad_actual
+	var adelante_vec: Vector3 = -transform.basis.z * velocidad_actual + _empuje_choque_temporal + _velocidad_derrape_impacto
 	velocity.x = adelante_vec.x
 	velocity.z = adelante_vec.z
 	
@@ -286,6 +346,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = -(nf.x * velocity.x + nf.z * velocity.z) / nf.y
 	
 	# 8. Mover y procesar colisiones físicas arcade (empuje/estrellamiento)
+	var velocidad_previa_impacto: Vector3 = velocity
 	move_and_slide()
 	
 	if not is_on_floor() and reloj_impactado <= 0.0:
@@ -293,12 +354,15 @@ func _physics_process(delta: float) -> void:
 	
 	# Garantizar que el modelo visual vuelva siempre a su alineación frontal tras un impacto
 	if is_instance_valid(_modelo) and reloj_impactado <= 0.0 and (not _tween_trompo or not _tween_trompo.is_running()):
-		_modelo.rotation.x = lerp_angle(_modelo.rotation.x, _modelo_rot_base.x, 1.0 - exp(-14.0 * delta))
+		_modelo.rotation.x = lerp_angle(_modelo.rotation.x, _modelo_rot_base.x + _pitch_choque, 1.0 - exp(-10.0 * delta))
 		_modelo.rotation.y = lerp_angle(_modelo.rotation.y, _modelo_rot_base.y, 1.0 - exp(-14.0 * delta))
-		_modelo.rotation.z = lerp_angle(_modelo.rotation.z, _modelo_rot_base.z, 1.0 - exp(-14.0 * delta))
+		_modelo.rotation.z = lerp_angle(_modelo.rotation.z, _modelo_rot_base.z + _roll_choque, 1.0 - exp(-10.0 * delta))
 	
-	_procesar_colisiones_fisicas()
+	_procesar_colisiones_fisicas(velocidad_previa_impacto)
 	_detectar_y_escapar_atasco(delta)
+	if is_on_floor() and get_slide_collision_count() == 0 and _stun_timer <= 0.0:
+		_ultima_posicion_segura = global_position
+		_ultima_rotacion_segura = rotation
 
 func _calcular_volante(delta: float) -> float:
 	if ruta.is_empty():
@@ -565,53 +629,96 @@ func recoger_cohete() -> void:
 	if _timer_misil > 3.0:
 		_timer_misil = 2.0
 
-func _procesar_colisiones_fisicas() -> void:
+func agregar_impulso_choque(impulso: Vector3) -> void:
+	_empuje_choque_temporal += impulso
+
+func aplicar_perdida_choque(perdida_ms: float) -> void:
+	velocidad_actual = move_toward(velocidad_actual, 0.0, maxf(perdida_ms, 0.0))
+
+func recibir_impacto_vehicular(impulso: Vector3, torque_yaw: float, velocidad_impacto: float, local_hit: Vector3, _punto_global: Vector3, es_victima: bool) -> void:
+	if velocidad_impacto < velocidad_min_stun:
+		_roll_choque = clampf(_roll_choque + signf(local_hit.x) * 0.05, -0.35, 0.35)
+		return
+	var intensidad := clampf((velocidad_impacto - velocidad_min_stun) / maxf(umbral_takedown_velocidad - velocidad_min_stun, 0.01), 0.0, 1.0)
+	_stun_duracion_total = lerpf(duracion_stun_min, duracion_stun_max, intensidad)
+	_stun_timer = maxf(_stun_timer, _stun_duracion_total)
+	_stun_intensidad = maxf(_stun_intensidad, intensidad)
+	_yaw_choque = clampf(_yaw_choque + torque_yaw * ganancia_yaw_pit, -yaw_impacto_maximo, yaw_impacto_maximo)
+	var horizontal := Vector3(impulso.x, 0.0, impulso.z)
+	_velocidad_derrape_impacto += horizontal * (0.78 if es_victima else 0.45)
+	_roll_choque = clampf(_roll_choque + signf(local_hit.x) * lerpf(0.12, 0.62, intensidad), -1.15, 1.15)
+	_pitch_choque = clampf(_pitch_choque + clampf(-local_hit.z * 0.08 * intensidad, -0.32, 0.32), -0.5, 0.5)
+	var golpe_pit := local_hit.z > 0.25 and absf(local_hit.x) > 0.35
+	var ya_inestable := _stun_intensidad > 0.55 or absf(_yaw_choque) > umbral_takedown_yaw
+	if velocidad_impacto >= umbral_takedown_velocidad and (golpe_pit or ya_inestable):
+		_iniciar_takedown(impulso, torque_yaw)
+
+func recibir_impacto_barrera(velocidad_cierre: float, normal: Vector3, _punto_global: Vector3, es_barrera: bool = false) -> void:
+	var lado := signf(normal.dot(global_transform.basis.x))
+	_roll_choque = clampf(_roll_choque + lado * clampf(velocidad_cierre * 0.025, 0.08, 0.45), -0.9, 0.9)
+	_pitch_choque = clampf(_pitch_choque + clampf(velocidad_cierre * 0.008, 0.0, 0.22), -0.5, 0.5)
+	if es_barrera and _stun_timer > 0.05 and velocidad_cierre >= umbral_takedown_barrera:
+		_iniciar_takedown(-normal * clampf(velocidad_cierre * 0.12, 1.0, 3.0), lado * velocidad_cierre * 0.12)
+
+func _iniciar_takedown(impulso: Vector3, torque_yaw: float) -> void:
+	if _takedown_activo:
+		return
+	_takedown_activo = true
+	_takedown_timer = duracion_takedown
+	_takedown_yaw = clampf(_yaw_choque + torque_yaw * ganancia_yaw_pit, -yaw_impacto_maximo * 1.7, yaw_impacto_maximo * 1.7)
+	_desactivar_turbo()
+	_maniobra_reversa = false
+	velocity.x += impulso.x
+	velocity.z += impulso.z
+	velocity.y = maxf(velocity.y, impulso_vertical_takedown)
+	floor_snap_length = 0.0
+	estado = Estado.IMPACTADO
+	_generar_particulas_daño()
+	_reproducir_sonido_impacto()
+	print("[Takedown] ", name, " perdió el control tras un impacto PIT/barrera")
+
+func _procesar_takedown(delta: float) -> void:
+	_takedown_timer = maxf(_takedown_timer - delta, 0.0)
+	rotate_y(_takedown_yaw * delta)
+	_takedown_yaw = move_toward(_takedown_yaw, 0.0, 0.85 * delta)
+	velocity += get_gravity() * delta
+	velocity.x = move_toward(velocity.x, 0.0, 0.65 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, 0.65 * delta)
+	move_and_slide()
+	if _modelo:
+		var progreso := 1.0 - _takedown_timer / maxf(duracion_takedown, 0.001)
+		var factor := sin(progreso * PI)
+		var lado := signf(_roll_choque) if absf(_roll_choque) > 0.1 else 1.0
+		_modelo.rotation = _modelo_rot_base + Vector3(0.75 * factor, 2.0 * PI * progreso, lado * 1.75 * factor)
+	if _takedown_timer <= 0.0:
+		_recuperar_takedown()
+
+func _recuperar_takedown() -> void:
+	_takedown_activo = false
+	global_position = _ultima_posicion_segura + Vector3.UP * 0.25
+	rotation = _ultima_rotacion_segura
+	velocity = Vector3.ZERO
+	velocidad_actual = 6.0
+	_velocidad_derrape_impacto = Vector3.ZERO
+	_empuje_choque_temporal = Vector3.ZERO
+	_yaw_choque = 0.0
+	_stun_timer = 0.0
+	_stun_intensidad = 0.0
+	_roll_choque = 0.0
+	_pitch_choque = 0.0
+	floor_snap_length = 3.0
+	estado = Estado.CORRER
+	if _modelo:
+		_modelo.rotation = _modelo_rot_base
+	_tiempo_atascado = 0.0
+
+func _procesar_colisiones_fisicas(velocidad_previa: Vector3) -> void:
 	for ci in get_slide_collision_count():
 		var col: KinematicCollision3D = get_slide_collision(ci)
-		var otro: Object = col.get_collider()
-		if not otro:
-			continue
-		
-		if otro is CharacterBody3D and (otro.is_in_group("jugador") or otro.is_in_group("rival")):
-			var n: Vector3 = col.get_normal()
-			var empuje_dir: Vector3 = -Vector3(n.x, 0.0, n.z)
-			if empuje_dir.length_squared() > 0.001:
-				empuje_dir = empuje_dir.normalized()
-				var fuerza: float = clampf(velocidad_actual * 0.55, 7.0, 14.0)
-				if "velocity" in otro:
-					otro.velocity += empuje_dir * fuerza
-				velocity += Vector3(n.x, 0.0, n.z).normalized() * (fuerza * 0.35)
-			
-			if _cooldown_choque <= 0.0:
-				_cooldown_choque = 0.25
-				_generar_chispas_choque(col.get_position(), col.get_normal())
-
-func _generar_chispas_choque(pos: Vector3, normal: Vector3) -> void:
-	var p := CPUParticles3D.new()
-	p.amount = 14
-	p.lifetime = 0.3
-	p.one_shot = true
-	p.explosiveness = 0.95
-	p.direction = normal + Vector3(0.0, 0.5, 0.0)
-	p.spread = 45.0
-	p.initial_velocity_min = 4.0
-	p.initial_velocity_max = 9.0
-	p.scale_amount_min = 0.04
-	p.scale_amount_max = 0.1
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.85, 0.2)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.85, 0.2)
-	mat.emission_energy_multiplier = 4.0
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.08, 0.08)
-	qm.material = mat
-	p.mesh = qm
-	var contenedor: Node = get_tree().current_scene if get_tree().current_scene else get_tree().root
-	contenedor.add_child(p)
-	p.global_position = pos
-	get_tree().create_timer(0.4).timeout.connect(p.queue_free)
+		RESPUESTA_IMPACTO.procesar(self, col, velocidad_previa)
+		var otro := col.get_collider()
+		if otro is RigidBody3D and otro.has_method("al_chocar"):
+			otro.al_chocar(self)
 
 func _verificar_victoria_rival() -> void:
 	if vueltas >= 3:
@@ -805,13 +912,9 @@ func frenar_por_obstaculo(perdida_ms: float, tiempo_afectado: float = 0.8) -> vo
 	reloj_lento = maxf(reloj_lento, tiempo_afectado)
 	_desactivar_turbo()
 
-func impactar_barrera_pesada(penalizacion_ms: float = 11.0) -> void:
-	velocidad_actual = maxf(velocidad_actual - penalizacion_ms, 2.0)
-	reloj_lento = maxf(reloj_lento, 2.4) # Retraso notable para que el choque se sienta severo
-	_desactivar_turbo()
-	# Leve empuje de desestabilización
-	rotate_y(randf_range(-0.30, 0.30))
-	print("[Rival ", name, "] ¡CHOCÓ CONTRA BARRERA! Penalización: ", penalizacion_ms, " m/s")
+func impactar_barrera_pesada(penalizacion_ms: float = 2.78) -> void:
+	velocidad_actual = maxf(velocidad_actual - penalizacion_ms, 0.0)
+	print("[Rival ", name, "] impacto contra barrera. Pérdida: ", penalizacion_ms, " m/s")
 
 func recibir_impacto() -> void:
 	estado = Estado.IMPACTADO
