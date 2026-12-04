@@ -7,6 +7,7 @@ enum Estado { QUIETO, ANDANDO, NITRO }
 # El número de cada estado es su rapidez máxima en km/h, en el orden del enum
 const VELOCIDAD_KMH = [0.0, 90.0, 120.0]
 const COHETE_SCN := preload("res://proyectil_cohete.tscn")
+const ESTELA_VIENTO_SCN := preload("res://estela_viento_rebufo.gd")
 
 # ---- Nivel 1 y 2: rapidez y arranque (números del juego, ver tabla del Taller 7) ----
 @export var camara: Camera3D
@@ -133,9 +134,11 @@ var tiempo_rebufo: float = 0.0
 var impulso_rebase: float = 0.0
 var multiplicador_rebufo: float = 1.0
 var multiplicador_persecucion: float = 1.0
+var multiplicador_recarga_nitro: float = 1.0
 var bonus_persecucion_pct: int = 0
 var _snd_rebufo: AudioStreamPlayer = null
 var _cooldown_snd_rebufo: float = 0.0
+var _estela_viento: ESTELA_VIENTO_SCN = null
 var _pista_ref: Node = null
 var _partida_ref: Node = null
 
@@ -163,6 +166,7 @@ func _ready():
 	_buscar_ruedas()
 	_inicializar_sonido_derrape()
 	_inicializar_sonido_rebufo()
+	_inicializar_estela_viento()
 	
 	_calcular_geometria_carro()
 	
@@ -219,6 +223,15 @@ func _inicializar_sonido_rebufo() -> void:
 	_snd_rebufo.volume_db = -16.0
 	_snd_rebufo.bus = "Master"
 	add_child(_snd_rebufo)
+
+func _inicializar_estela_viento() -> void:
+	_estela_viento = ESTELA_VIENTO_SCN.new()
+	_estela_viento.name = "EstelaVientoRebufo"
+	add_child(_estela_viento)
+
+func limpiar_estela_viento() -> void:
+	if is_instance_valid(_estela_viento):
+		_estela_viento.limpiar()
 
 func _buscar_ruedas() -> void:
 	if not modelo_nodo:
@@ -1103,11 +1116,11 @@ func _actualizar_rebufo(delta: float) -> void:
 			continue
 		var diff: Vector3 = otro.global_position - pos_mi
 		var dist_adelante: float = diff.dot(fwd)
-		# Cono de rebufo: de 2.0m a 24.0m por delante
-		if dist_adelante > 2.0 and dist_adelante < 24.0:
+		# Cono de rebufo: de 2.0m a 28.0m por delante
+		if dist_adelante > 2.0 and dist_adelante < 28.0:
 			var dist_lateral: float = absf(diff.dot(der))
-			# Alineación transversal dentro del flujo de aire (máximo 2.8m de desvío)
-			if dist_lateral < 2.8:
+			# Alineación transversal dentro del flujo de aire (máximo 3.1m de desvío)
+			if dist_lateral < 3.1:
 				var fwd_otro: Vector3 = -otro.global_transform.basis.z.normalized()
 				# Mismo sentido de marcha
 				if fwd.dot(fwd_otro) > 0.60:
@@ -1119,9 +1132,9 @@ func _actualizar_rebufo(delta: float) -> void:
 	if carro_lider != null and absf(rapidez_actual) > 9.5:
 		en_rebufo = true
 		tiempo_rebufo += delta
-		# Si se mantiene 0.75s dentro de la estela aerodinámica, activa el slingshot de rebase
-		if tiempo_rebufo >= 0.75 and impulso_rebase <= 0.0:
-			impulso_rebase = 1.8 # 1.8 segundos de sobreimpulso para adelantar
+		# Si se mantiene 0.60s dentro de la estela aerodinámica, activa el slingshot de rebase
+		if tiempo_rebufo >= 0.60 and impulso_rebase <= 0.0:
+			impulso_rebase = 2.2 # 2.2 segundos de sobreimpulso para adelantar
 			tiempo_rebufo = 0.0
 			if _snd_rebufo and _snd_rebufo.stream and not _snd_rebufo.playing and _cooldown_snd_rebufo <= 0.0:
 				_cooldown_snd_rebufo = 3.5 # Evitar repeticiones molestas consecutivas
@@ -1133,14 +1146,18 @@ func _actualizar_rebufo(delta: float) -> void:
 		tiempo_rebufo = maxf(tiempo_rebufo - delta * 1.5, 0.0)
 
 	# Multiplicador aerodinámico:
-	# - En succión constante: +15% de velocidad máxima
-	# - En impulso de rebase (slingshot): +22% de velocidad máxima
+	# - En succión constante: +16% de velocidad máxima
+	# - En impulso de rebase (slingshot): +24% de velocidad máxima
 	if impulso_rebase > 0.0:
-		multiplicador_rebufo = 1.22
+		multiplicador_rebufo = 1.24
 	elif en_rebufo:
-		multiplicador_rebufo = 1.15
+		multiplicador_rebufo = 1.16
 	else:
 		multiplicador_rebufo = 1.0
+
+	if is_instance_valid(_estela_viento):
+		var vel_h := Vector2(velocity.x, velocity.z).length()
+		_estela_viento.actualizar(delta, vel_h, en_rebufo, impulso_rebase > 0.0)
 
 func _progreso_auto_en_pista(auto: Node3D) -> float:
 	if not is_instance_valid(_pista_ref) or not ("progreso_carrera" in _pista_ref):
@@ -1161,17 +1178,16 @@ func _progreso_auto_en_pista(auto: Node3D) -> float:
 			en_inicio = int(auto.indice) <= 2
 	return float(_pista_ref.progreso_carrera(auto.global_position, vueltas_auto, en_inicio))
 
-# En modo 2 jugadores, quien va rezagado recibe impulso de persecución y recarga progresiva de turbo
+# Bono progresivo de persecución (catch-up) en 1J y 2J: ayuda a recortar distancia si un choque o misil te dejó muy atrás
 func _actualizar_persecucion_2j(delta: float) -> void:
-	if not ConfigJuego.dos_jugadores:
-		multiplicador_persecucion = 1.0
-		bonus_persecucion_pct = 0
-		return
 	if not is_instance_valid(_pista_ref):
 		_pista_ref = get_tree().get_first_node_in_group("pista")
 	if not is_instance_valid(_partida_ref):
 		_partida_ref = get_tree().get_first_node_in_group("partida")
 	if not is_instance_valid(_pista_ref) or not ("progreso_carrera" in _pista_ref):
+		multiplicador_persecucion = 1.0
+		multiplicador_recarga_nitro = 1.0
+		bonus_persecucion_pct = 0
 		return
 
 	var mi_prog := _progreso_auto_en_pista(self)
@@ -1182,12 +1198,15 @@ func _actualizar_persecucion_2j(delta: float) -> void:
 		max_prog = maxf(max_prog, _progreso_auto_en_pista(auto as Node3D))
 
 	var rezago := max_prog - mi_prog
-	if rezago > 12.0:
-		var f := clampf((rezago - 12.0) / 85.0, 0.0, 1.0)
-		var obj := lerpf(1.04, 1.24, f)
+	if rezago > 15.0:
+		# Curva progresiva: suave al inicio (+5% a 15m), fuerte cuando va muy atrás (hasta +32% a 135m+)
+		var f := clampf((rezago - 15.0) / 120.0, 0.0, 1.0)
+		var obj := lerpf(1.05, 1.32, pow(f, 0.85))
 		multiplicador_persecucion = lerpf(multiplicador_persecucion, obj, 1.0 - exp(-3.0 * delta))
+		multiplicador_recarga_nitro = lerpf(multiplicador_recarga_nitro, lerpf(1.15, 2.15, f), 1.0 - exp(-3.0 * delta))
 	else:
 		multiplicador_persecucion = lerpf(multiplicador_persecucion, 1.0, 1.0 - exp(-4.0 * delta))
+		multiplicador_recarga_nitro = lerpf(multiplicador_recarga_nitro, 1.0, 1.0 - exp(-4.0 * delta))
 	bonus_persecucion_pct = int(round((multiplicador_persecucion - 1.0) * 100.0))
 
 # ---------------- Prueba automática ----------------

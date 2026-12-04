@@ -105,6 +105,8 @@ func _frenar_jugador(body: Node3D) -> void:
 	body.set("comp_lateral_actual", 0.0)
 	if body.has_method("detener_sonido_derrape"):
 		body.detener_sonido_derrape()
+	if body.has_method("limpiar_estela_viento"):
+		body.limpiar_estela_viento()
 	body.set("avance", Vector3.ZERO)
 	body.set("empuje", Vector3.ZERO)
 	body.set("_empuje_choque_temporal", Vector3.ZERO)

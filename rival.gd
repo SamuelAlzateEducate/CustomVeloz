@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const RESPUESTA_IMPACTO := preload("res://impacto_vehicular.gd")
+const ESTELA_VIENTO_SCN := preload("res://estela_viento_rebufo.gd")
 
 ## Rival AI - Sistema de Conducción Competitiva y Combate Arcade
 ## Diseñado para emular el comportamiento de un jugador real en pista:
@@ -135,6 +136,7 @@ var _luz_turbo: OmniLight3D = null
 var _modelo: Node3D = null
 var _modelo_rot_base: Vector3 = Vector3(0.0, PI, 0.0)
 var _tween_trompo: Tween = null
+var _estela_viento: ESTELA_VIENTO_SCN = null
 
 # --- Jugador Objetivo y Referencias de Pista ---
 var jugador: Node3D = null
@@ -156,6 +158,9 @@ func _ready() -> void:
 	_buscar_jugador()
 	_crear_faros_delanteros()
 	_crear_visual_turbo()
+	_estela_viento = ESTELA_VIENTO_SCN.new()
+	_estela_viento.name = "EstelaVientoRebufo"
+	add_child(_estela_viento)
 	
 	# Desfase lateral según el rival para no calcar exactamente la misma línea
 	if "Fenyr" in name or "1" in name:
@@ -383,6 +388,9 @@ func _physics_process(delta: float) -> void:
 	
 	_procesar_colisiones_fisicas(velocidad_previa_impacto)
 	_detectar_y_escapar_atasco(delta)
+	if is_instance_valid(_estela_viento):
+		var vel_h_viento := Vector2(velocity.x, velocity.z).length()
+		_estela_viento.actualizar(delta, vel_h_viento, estado == Estado.REBASAR, _turbo_activo)
 	if is_on_floor() and get_slide_collision_count() == 0 and _stun_timer <= 0.0 and _bloqueo_ia_choque_timer <= 0.0:
 		_ultima_posicion_segura = global_position
 		_ultima_rotacion_segura = rotation
@@ -540,12 +548,14 @@ func _actualizar_rubber_band() -> void:
 			var lado_jugador: float = signf(diff_local.x) if absf(diff_local.x) > 0.4 else -signf(_desplazamiento_lateral)
 			_desplazamiento_objetivo = -lado_jugador * randf_range(2.2, 3.6)
 	else:
-		# El rival lidera sobre el jugador: defiende el primer puesto con ritmo alto
+		# El rival lidera sobre el jugador: mantiene carrera reñida sin escaparse de forma inalcanzable
 		var ventaja: float = -dist_proyectada
-		if ventaja > 55.0:
-			_factor_rubber_band = 0.96
+		if ventaja > 95.0:
+			_factor_rubber_band = 0.87
+		elif ventaja > 50.0:
+			_factor_rubber_band = 0.92
 		elif ventaja > 18.0:
-			_factor_rubber_band = 1.00
+			_factor_rubber_band = 0.97
 		else:
 			_factor_rubber_band = 1.04
 		# Bloqueo defensivo si el jugador intenta atacar por detrás (< 15m) y no estamos bajo impacto
@@ -603,13 +613,19 @@ func _ejecutar_disparo_cohete() -> void:
 
 func _intentar_activar_turbo() -> void:
 	var necesita_turbo: bool = false
+	var ventaja_actual: float = 0.0
 	if is_instance_valid(jugador):
 		if is_instance_valid(_pista_ref) and ("progreso_carrera" in _pista_ref):
-			necesita_turbo = (_progreso_auto(jugador) - _progreso_auto(self)) > 8.0
+			ventaja_actual = _progreso_auto(self) - _progreso_auto(jugador)
+			necesita_turbo = (-ventaja_actual) > 8.0
 		else:
 			var diff: Vector3 = jugador.global_position - global_position
 			var fwd: Vector3 = -global_transform.basis.z
 			necesita_turbo = diff.dot(fwd) > 8.0
+
+	if ventaja_actual > 45.0:
+		_timer_turbo = 3.5
+		return
 	
 	if necesita_turbo or randf() < 0.65:
 		activar_turbo(randf_range(2.4, 3.2))
@@ -842,6 +858,8 @@ func _recuperar_takedown() -> void:
 		_modelo.rotation = _modelo_rot_base
 	_tiempo_atascado = 0.0
 	_sincronizar_carril_actual()
+	if is_instance_valid(_estela_viento):
+		_estela_viento.limpiar()
 
 func _procesar_colisiones_fisicas(velocidad_previa: Vector3) -> void:
 	for ci in get_slide_collision_count():

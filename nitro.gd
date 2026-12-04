@@ -169,7 +169,8 @@ func _physics_process(delta: float) -> void:
 		if carga <= 0.0:
 			bloqueado = true
 	elif recarga_automatica:
-		carga = minf(1.0, carga + delta / recarga)
+		var mult_recarga: float = float(pj.get("multiplicador_recarga_nitro")) if is_instance_valid(pj) and ("multiplicador_recarga_nitro" in pj) and pj.get("multiplicador_recarga_nitro") != null else 1.0
+		carga = minf(1.0, carga + (delta / recarga) * mult_recarga)
 		if bloqueado and carga >= carga_minima:
 			bloqueado = false
 	
