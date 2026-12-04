@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://dm1wqcoedtpvv" path="res://carro_lobby.gd" id="1_carro_lobby"]
 [ext_resource type="PackedScene" uid="uid://c41w2txrmtlif" path="res://Modelos_Carros/Carro_Jugador/rally.glb" id="2_rally"]
-[ext_resource type="Script" uid="uid://dajama8s1a2v4" path="res://lobby_ui.gd" id="3_lobby_ui"]
+[ext_resource type="Script" uid="uid://bkbohy7fgf6hd" path="res://lobby_ui.gd" id="3_lobby_ui"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_Lobby"]
 sky_top_color = Color(0.0392157, 0.0705882, 0.14902, 1)
