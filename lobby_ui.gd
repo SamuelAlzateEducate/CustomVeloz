@@ -32,10 +32,13 @@ func _ready() -> void:
 		btn_dos_j.mouse_exited.connect(_on_btn_mouse_exited.bind(btn_dos_j))
 
 	if btn_salir:
-		btn_salir.pivot_offset = btn_salir.size / 2.0
-		btn_salir.pressed.connect(_on_btn_salir_pressed)
-		btn_salir.mouse_entered.connect(_on_btn_mouse_entered.bind(btn_salir))
-		btn_salir.mouse_exited.connect(_on_btn_mouse_exited.bind(btn_salir))
+		if OS.has_feature("web"):
+			btn_salir.visible = false
+		else:
+			btn_salir.pivot_offset = btn_salir.size / 2.0
+			btn_salir.pressed.connect(_on_btn_salir_pressed)
+			btn_salir.mouse_entered.connect(_on_btn_mouse_entered.bind(btn_salir))
+			btn_salir.mouse_exited.connect(_on_btn_mouse_exited.bind(btn_salir))
 
 	# Control de volumen de música compacto en Lobby
 	var vbox_botones := get_node_or_null("MargenUI/VBoxIzquierda/VBoxBotones")

@@ -10,6 +10,10 @@
 # Addons and automation tools
 addons/
 
+# Web / Desktop exported builds
+builds/
+Custom_Html/
+
 # Temporary draft scenes
 node_3d.tscn
 

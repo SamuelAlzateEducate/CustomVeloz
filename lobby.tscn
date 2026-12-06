@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://dm1wqcoedtpvv" path="res://carro_lobby.gd" id="1_carro_lobby"]
 [ext_resource type="PackedScene" uid="uid://c41w2txrmtlif" path="res://Modelos_Carros/Carro_Jugador/rally.glb" id="2_rally"]
-[ext_resource type="Script" uid="uid://dajama8s1a2v4" path="res://lobby_ui.gd" id="3_lobby_ui"]
+[ext_resource type="Script" uid="uid://bkbohy7fgf6hd" path="res://lobby_ui.gd" id="3_lobby_ui"]
 [ext_resource type="Script" path="res://taller_lobby.gd" id="4_taller_lobby"]
 [ext_resource type="FontFile" path="res://fuentes/RussoOne-Regular.ttf" id="5_font_russo"]
 [ext_resource type="FontFile" path="res://fuentes/ChakraPetch-Bold.ttf" id="6_font_chakra_b"]

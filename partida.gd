@@ -177,8 +177,6 @@ func _iniciar_musica_carrera() -> void:
 	ConfigJuego.aplicar_volumen_musica(musica_carrera)
 	
 	var stream := _cargar_stream_musica("res://Musica_Carrera.mp3")
-	if not stream:
-		stream = _cargar_stream_musica("res://cyberpunck.mp3")
 	
 	if stream:
 		musica_carrera.stream = stream
