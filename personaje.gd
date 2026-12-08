@@ -107,12 +107,14 @@ var _tween_trompo: Tween = null
 @onready var modelo_nodo: Node3D = get_node_or_null("Modelo")
 @onready var anim = get_node_or_null("Modelo/AnimationPlayer")
 
-# ---- Sistema de Armas (Cohete) ----
-# (sin preload: se carga en runtime para evitar parse errors al arrancar)
-var cohetes_cargados := 0          # Inicia en 0 (solo se adquieren recogiendo esferas rojas, máx 3)
+# ---- Sistema de Armas / Fila de Poderes (Máx 3 slots) ----
+const MAX_PODERES := 3
+var poderes_cola: Array[String] = [] # Hasta 3 poderes en cola horizontal ("cohete", "aleron", "turbo")
+var cohetes_cargados := 0          # Cantidad de "cohete" actualmente en poderes_cola
 var _cohete_montado: Node3D = null # nodo visual del cohete en el techo
 var _snd_equipado: AudioStreamPlayer = null
 var _cohete_tecla_previa: bool = false # para detectar just_pressed manual en P2
+var _rotar_poder_tecla_previa: bool = false
 
 var rueda_del_izq: Node3D = null # wheels_019
 var rueda_del_der: Node3D = null # wheels_040
@@ -887,45 +889,112 @@ func _reproducir(nombre):
 		anim.play(nombre)
 
 # ================================================================
-# SISTEMA DE COHETE
+# SISTEMA DE PODERES EN FILA (MAX 3 SLOTS TIPO BLUR / MARIO KART)
 # ================================================================
 
-## Llamado desde pista.gd (_on_esfera_cohete) cuando el jugador recoge
-## una esfera roja de combate. Puede almacenar hasta 3 cohetes.
-func recoger_cohete() -> void:
-	if cohetes_cargados >= 3:
-		return
-	cohetes_cargados += 1
-	_montar_cohete_visual()
-	_sonido_equipado()
-	print("[cohete] recogido – cargados: ", cohetes_cargados)
+func puede_recoger_poder() -> bool:
+	return poderes_cola.size() < MAX_PODERES
 
-## Llamado por _actualizar_cohete cada frame; gestiona la tecla E.
+func recoger_poder(tipo: String) -> bool:
+	if poderes_cola.size() >= MAX_PODERES:
+		return false
+	if tipo != "cohete" and tipo != "aleron" and tipo != "turbo":
+		return false
+	poderes_cola.append(tipo)
+	_sincronizar_cohetes()
+	if tipo == "cohete":
+		_sonido_equipado()
+	else:
+		_sonido_pickup_poder()
+	print("[poder] recogido '%s' -> cola (%d/3): %s" % [tipo, poderes_cola.size(), str(poderes_cola)])
+	return true
+
+func rotar_poderes() -> void:
+	if poderes_cola.size() < 2:
+		return
+	var primero: String = poderes_cola.pop_front()
+	poderes_cola.push_back(primero)
+
+func _sincronizar_cohetes() -> void:
+	var cuenta := 0
+	for p in poderes_cola:
+		if p == "cohete":
+			cuenta += 1
+	cohetes_cargados = cuenta
+	if cohetes_cargados > 0:
+		_montar_cohete_visual()
+	else:
+		_desmontar_cohete_visual()
+
+## Compatibilidad con llamadas directas existentes.
+func recoger_cohete() -> void:
+	recoger_poder("cohete")
+
+func activar_turbo_esfera() -> void:
+	var n := get_node_or_null("Nitro")
+	if n and n.has_method("recargar_nitro"):
+		n.recargar_nitro(1.0)
+	var mult_impulso: float = multiplicador * multiplicador_rebufo * multiplicador_persecucion
+	var tope_turbo: float = speed_correr * mult_impulso
+	rapidez_actual = maxf(rapidez_actual + 4.5, minf(tope_turbo, maxf(rapidez_actual, speed_caminar * 1.15)))
+	velocity += (-global_transform.basis.z) * 5.0
+	_sonido_pickup_poder()
+
+func _sonido_pickup_poder() -> void:
+	var snd_path := "res://Sonidos_Carros/CarroRally_Personaje/mejora_pickup.wav"
+	if not ResourceLoader.exists(snd_path):
+		return
+	var snd := AudioStreamPlayer.new()
+	snd.stream = load(snd_path)
+	snd.volume_db = -6.0
+	add_child(snd)
+	snd.play()
+	snd.finished.connect(snd.queue_free)
+
+## Llamado por _physics_process cada frame; gestiona usar/rotar poderes de la cola.
 func _actualizar_cohete(_delta: float) -> void:
-	var disparo_ok := false
+	var usar_ok := false
+	var rotar_ok := false
 	if jugador_id == 2:
-		disparo_ok = (
-			Input.is_key_pressed(KEY_KP_2) 
-			or Input.is_key_pressed(KEY_2) 
-			or Input.is_key_pressed(KEY_B) 
-			or Input.is_key_pressed(KEY_COMMA) 
-			or Input.is_key_pressed(KEY_PERIOD)
+		usar_ok = (
+			Input.is_key_pressed(KEY_KP_2)
+			or Input.is_key_pressed(KEY_2)
+			or Input.is_key_pressed(KEY_B)
+			or Input.is_key_pressed(KEY_COMMA)
 		)
-		# Detectar just_pressed manualmente para evitar disparo continuo
-		if disparo_ok and not _cohete_tecla_previa:
+		if usar_ok and not _cohete_tecla_previa:
 			_cohete_tecla_previa = true
-			_disparar_cohete()
-		elif not disparo_ok:
+			usar_poder_actual()
+		elif not usar_ok:
 			_cohete_tecla_previa = false
+
+		rotar_ok = Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_KP_3)
 	else:
 		if Input.is_action_just_pressed("disparar_cohete"):
-			_disparar_cohete()
+			usar_poder_actual()
+		rotar_ok = Input.is_key_pressed(KEY_Q)
 
-func _disparar_cohete() -> void:
-	if cohetes_cargados <= 0:
+	if rotar_ok and not _rotar_poder_tecla_previa:
+		_rotar_poder_tecla_previa = true
+		rotar_poderes()
+	elif not rotar_ok:
+		_rotar_poder_tecla_previa = false
+
+func usar_poder_actual() -> void:
+	if poderes_cola.is_empty():
 		return
-	cohetes_cargados -= 1
+	var tipo: String = poderes_cola.pop_front()
+	_sincronizar_cohetes()
+	match tipo:
+		"cohete":
+			_lanzar_proyectil_cohete()
+		"aleron":
+			aplicar_mejora(15.0)
+		"turbo":
+			activar_turbo_esfera()
+	print("[poder] activado '%s' -> restantes: %s" % [tipo, str(poderes_cola)])
 
+func _lanzar_proyectil_cohete() -> void:
 	# Crear proyectil en la posición frontal del carro (dentro de la escena actual)
 	var contenedor: Node = get_tree().current_scene if get_tree().current_scene else get_tree().root
 	var p = COHETE_SCN.instantiate()
@@ -948,10 +1017,7 @@ func _disparar_cohete() -> void:
 		snd.play()
 		snd.finished.connect(snd.queue_free)
 
-	# Actualizar o quitar el cohete montado en el techo
-	if cohetes_cargados <= 0:
-		_desmontar_cohete_visual()
-	print("[cohete] ¡DISPARADO! restantes: ", cohetes_cargados)
+	print("[cohete] ¡DISPARADO! restantes en cola: ", cohetes_cargados)
 
 ## Llamado por proyectil_cohete cuando impacta a este jugador.
 func recibir_impacto() -> void:
@@ -1287,11 +1353,11 @@ func _actualizar_rebufo(delta: float) -> void:
 			continue
 		var diff: Vector3 = otro.global_position - pos_mi
 		var dist_adelante: float = diff.dot(fwd)
-		# Cono de rebufo: de 2.0m a 28.0m por delante
-		if dist_adelante > 2.0 and dist_adelante < 28.0:
+		# Cono de rebufo: de 2.0m a 25.0m por delante
+		if dist_adelante > 2.0 and dist_adelante < 25.0:
 			var dist_lateral: float = absf(diff.dot(der))
-			# Alineación transversal dentro del flujo de aire (máximo 3.1m de desvío)
-			if dist_lateral < 3.1:
+			# Alineación transversal dentro del flujo de aire (máximo 2.6m de desvío)
+			if dist_lateral < 2.6:
 				var fwd_otro: Vector3 = -otro.global_transform.basis.z.normalized()
 				# Mismo sentido de marcha
 				if fwd.dot(fwd_otro) > 0.60:
@@ -1303,9 +1369,9 @@ func _actualizar_rebufo(delta: float) -> void:
 	if carro_lider != null and absf(rapidez_actual) > 9.5:
 		en_rebufo = true
 		tiempo_rebufo += delta
-		# Si se mantiene 0.60s dentro de la estela aerodinámica, activa el slingshot de rebase
-		if tiempo_rebufo >= 0.60 and impulso_rebase <= 0.0:
-			impulso_rebase = 2.2 # 2.2 segundos de sobreimpulso para adelantar
+		# Si se mantiene 0.70s dentro de la estela aerodinámica, activa el slingshot de rebase
+		if tiempo_rebufo >= 0.70 and impulso_rebase <= 0.0:
+			impulso_rebase = 1.8 # 1.8 segundos de sobreimpulso equilibrado para adelantar
 			tiempo_rebufo = 0.0
 			if _snd_rebufo and _snd_rebufo.stream and not _snd_rebufo.playing and _cooldown_snd_rebufo <= 0.0:
 				_cooldown_snd_rebufo = 3.5 # Evitar repeticiones molestas consecutivas
@@ -1316,13 +1382,13 @@ func _actualizar_rebufo(delta: float) -> void:
 		en_rebufo = false
 		tiempo_rebufo = maxf(tiempo_rebufo - delta * 1.5, 0.0)
 
-	# Multiplicador aerodinámico:
-	# - En succión constante: +16% de velocidad máxima
-	# - En impulso de rebase (slingshot): +24% de velocidad máxima
+	# Multiplicador aerodinámico calibrado (equilibrado sin disparar demasiado la velocidad):
+	# - En succión constante: +8% de velocidad máxima
+	# - En impulso de rebase (slingshot): +14% de velocidad máxima
 	if impulso_rebase > 0.0:
-		multiplicador_rebufo = 1.24
+		multiplicador_rebufo = 1.14
 	elif en_rebufo:
-		multiplicador_rebufo = 1.16
+		multiplicador_rebufo = 1.08
 	else:
 		multiplicador_rebufo = 1.0
 

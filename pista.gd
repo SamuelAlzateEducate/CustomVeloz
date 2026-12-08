@@ -507,11 +507,19 @@ func _reaparecer_esfera(a: Area3D, demora: float = 1.0) -> void:
 func _on_esfera(body: Node3D, a: Area3D) -> void:
 	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
 		return
-	a.visible = false
-	a.set_deferred("monitoring", false)
-	_reaparecer_esfera(a, 1.0)
-	if body.has_method("aplicar_mejora"):
-		body.aplicar_mejora(mejora_kmh)
+	if body.has_method("recoger_poder"):
+		if body.has_method("puede_recoger_poder") and not body.puede_recoger_poder():
+			return
+		a.visible = false
+		a.set_deferred("monitoring", false)
+		_reaparecer_esfera(a, 1.0)
+		body.recoger_poder("aleron")
+	else:
+		a.visible = false
+		a.set_deferred("monitoring", false)
+		_reaparecer_esfera(a, 1.0)
+		if body.has_method("aplicar_mejora"):
+			body.aplicar_mejora(mejora_kmh)
 	var eventos = get_tree().get_first_node_in_group("eventos")
 	if eventos and eventos.has_method("_on_evento"):
 		eventos._on_evento(a.global_position)
@@ -551,16 +559,24 @@ func _esferas_amarillas() -> void:
 func _on_esfera_nitro(body: Node3D, a: Area3D) -> void:
 	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
 		return
-	a.visible = false
-	a.set_deferred("monitoring", false)
-	_reaparecer_esfera(a, 1.0)
-	if body.has_method("activar_turbo_esfera"):
-		body.activar_turbo_esfera()
+	if body.has_method("recoger_poder"):
+		if body.has_method("puede_recoger_poder") and not body.puede_recoger_poder():
+			return
+		a.visible = false
+		a.set_deferred("monitoring", false)
+		_reaparecer_esfera(a, 1.0)
+		body.recoger_poder("turbo")
 	else:
-		var n = body.get_node_or_null("Nitro")
-		if n and n.has_method("recargar_nitro"):
-			n.recargar_nitro(1.0)
-		body.velocity += -body.global_transform.basis.z * 5.5
+		a.visible = false
+		a.set_deferred("monitoring", false)
+		_reaparecer_esfera(a, 1.0)
+		if body.has_method("activar_turbo_esfera"):
+			body.activar_turbo_esfera()
+		else:
+			var n = body.get_node_or_null("Nitro")
+			if n and n.has_method("recargar_nitro"):
+				n.recargar_nitro(1.0)
+			body.velocity += -body.global_transform.basis.z * 5.5
 	var eventos = get_tree().get_first_node_in_group("eventos")
 	if eventos and eventos.has_method("_on_evento"):
 		eventos._on_evento(a.global_position)
@@ -621,11 +637,19 @@ func _esferas_cohete() -> void:
 func _on_esfera_cohete(body: Node3D, a: Area3D) -> void:
 	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
 		return
-	a.visible = false
-	a.set_deferred("monitoring", false)
-	_reaparecer_esfera(a, 1.0)
-	if body.has_method("recoger_cohete"):
-		body.recoger_cohete()
+	if body.has_method("recoger_poder"):
+		if body.has_method("puede_recoger_poder") and not body.puede_recoger_poder():
+			return
+		a.visible = false
+		a.set_deferred("monitoring", false)
+		_reaparecer_esfera(a, 1.0)
+		body.recoger_poder("cohete")
+	else:
+		a.visible = false
+		a.set_deferred("monitoring", false)
+		_reaparecer_esfera(a, 1.0)
+		if body.has_method("recoger_cohete"):
+			body.recoger_cohete()
 	var eventos = get_tree().get_first_node_in_group("eventos")
 	if eventos and eventos.has_method("_on_evento"):
 		eventos._on_evento(a.global_position)

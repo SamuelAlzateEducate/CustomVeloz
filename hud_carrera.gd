@@ -2,6 +2,8 @@ extends CanvasLayer
 
 # HUD de la carrera: vuelta, cronómetros Time Trial, récords, deltas, velocidad y turbo.
 
+const PODERES_FILA_SCN := preload("res://hud_poderes_fila.gd")
+
 const C_UI := Color("#FFEA00")
 const C_AMBIENTE := Color("#00E5FF")
 const C_VERDE_DELTA := Color("#00E676")
@@ -21,6 +23,7 @@ var l_nitro: Label
 var l_aleron: Label
 var l_rebufo: Label
 var pb_nitro: ProgressBar
+var barra_poderes: Control
 
 # Panel de Posición
 var panel_pos: Panel
@@ -218,8 +221,19 @@ func _ready() -> void:
 	l_cuenta.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	l_cuenta.offset_left = -200
 	l_cuenta.offset_right = 200
-	l_cuenta.offset_top = 90
+	l_cuenta.offset_top = 100
 	l_cuenta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	# Fila horizontal de 3 cuadros de poderes estilo Blur / Mario Kart
+	barra_poderes = PODERES_FILA_SCN.new()
+	barra_poderes.configurar("E", "Q", 58.0, 10.0)
+	barra_poderes.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	barra_poderes.offset_left = -97
+	barra_poderes.offset_right = 97
+	barra_poderes.offset_top = 12
+	barra_poderes.offset_bottom = 88
+	barra_poderes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(barra_poderes)
 
 	# --- Panel superior derecho: Posición en Carrera ---
 	panel_pos = Panel.new()
@@ -354,8 +368,15 @@ func _ready() -> void:
 		l_delta.offset_top = 110
 		l_delta.add_theme_font_size_override("font_size", 28)
 		
-		l_cuenta.offset_top = 60
+		l_cuenta.offset_top = 74
 		l_cuenta.add_theme_font_size_override("font_size", 72)
+
+		if barra_poderes:
+			barra_poderes.configurar("E", "Q", 48.0, 8.0)
+			barra_poderes.offset_left = -80
+			barra_poderes.offset_right = 80
+			barra_poderes.offset_top = 6
+			barra_poderes.offset_bottom = 72
 
 func _obtener_jugador_por_id(jid: int) -> Node3D:
 	for j in get_tree().get_nodes_in_group("jugador"):
@@ -446,11 +467,18 @@ func _process(_delta: float) -> void:
 				l_rebufo.add_theme_color_override("font_color", Color("#FF9100"))
 			else:
 				l_rebufo.text = ""
-		if "cohetes_cargados" in jugador and jugador.cohetes_cargados > 0:
+		var poderes_val: Variant = jugador.get("poderes_cola")
+		var lista_poderes: Array = poderes_val if poderes_val is Array else []
+		if barra_poderes:
+			barra_poderes.actualizar_poderes(lista_poderes)
+		if lista_poderes.size() > 0:
+			var sufijo := "[E] USAR PODER (%d/3)" % lista_poderes.size()
+			if lista_poderes.size() >= 2:
+				sufijo += "   [Q] ROTAR"
 			if ConfigJuego.dos_jugadores:
-				l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo   [E] MISIL x%d" % jugador.cohetes_cargados
+				l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo   " + sufijo
 			else:
-				l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   [E] MISIL x%d" % jugador.cohetes_cargados
+				l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   " + sufijo
 		else:
 			if ConfigJuego.dos_jugadores:
 				l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo"

@@ -22,8 +22,8 @@ const ESTELA_VIENTO_SCN := preload("res://estela_viento_rebufo.gd")
 enum Estado { CORRER, REBASAR, EMPUJAR, TURBO, IMPACTADO, LENTO, REVERSA }
 
 # --- Parámetros de Rendimiento (configurables en Inspector) ---
-@export var velocidad_maxima: float = 25.5     # m/s base (~92 km/h, comparable al jugador)
-@export var aceleracion: float = 8.5          # m/s²
+@export var velocidad_maxima: float = 26.4     # m/s base (~95 km/h, ritmo competitivo constante)
+@export var aceleracion: float = 9.6          # m/s²
 @export var velocidad_giro: float = 3.4       # rad/s de velocidad angular
 @export var distancia_llegada: float = 5.0    # metros para avanzar al próximo waypoint
 @export var agresividad: float = 1.0         # 0.0 a 1.0 (nivel de hostilidad y empuje)
@@ -323,7 +323,7 @@ func _physics_process(delta: float) -> void:
 	# 5. Reducción mínima de velocidad en curvas cerradas o tráfico para mantener presión alta
 	var factor_curva: float = 1.0
 	if absf(volante) > 0.42:
-		factor_curva = clampf(1.0 - (absf(volante) - 0.42) * 0.22, 0.84, 1.0)
+		factor_curva = clampf(1.0 - (absf(volante) - 0.42) * 0.18, 0.88, 1.0)
 	
 	var factor_obstaculo: float = 1.0
 	if _urgencia_evasion > 0.40:
@@ -344,8 +344,8 @@ func _physics_process(delta: float) -> void:
 		_aceleracion_actual = aceleracion * 0.85
 	elif _turbo_activo:
 		estado = Estado.TURBO
-		tope = maxf(tope, velocidad_maxima * _factor_rubber_band) * 1.32
-		_aceleracion_actual = aceleracion * 2.6
+		tope = maxf(tope, velocidad_maxima * _factor_rubber_band) * 1.34
+		_aceleracion_actual = aceleracion * 2.8
 	elif estado == Estado.EMPUJAR:
 		tope *= 1.08
 	elif _stun_timer <= 0.0 and _embestida_timer <= 0.0:
@@ -530,20 +530,22 @@ func _actualizar_rubber_band() -> void:
 	
 	if dist_proyectada > 1.0:
 		_ya_rebaso_aviso = false
-		# El jugador va al frente -> Catch-up agresivo en distancia real de pista
-		if dist_proyectada > 45.0:
-			_factor_rubber_band = 1.28
-		elif dist_proyectada > 20.0:
-			_factor_rubber_band = 1.18
-		elif dist_proyectada > 5.0:
-			_factor_rubber_band = 1.09
+		# El jugador líder va al frente (1J o 2J) -> Catch-up progresivo más firme si los dejan botados
+		if dist_proyectada > 90.0:
+			_factor_rubber_band = 1.38
+		elif dist_proyectada > 45.0:
+			_factor_rubber_band = 1.29
+		elif dist_proyectada > 18.0:
+			_factor_rubber_band = 1.19
+		elif dist_proyectada > 4.0:
+			_factor_rubber_band = 1.10
 		else:
-			_factor_rubber_band = 1.04
+			_factor_rubber_band = 1.05
 		
 		# Rebufo y adelantamiento: cambiar de carril para rebasar limpiamente
 		if dist_proyectada < 16.0 and diff.length() < 18.0 and _urgencia_evasion < 0.30:
 			estado = Estado.REBASAR
-			_factor_rubber_band = maxf(_factor_rubber_band, 1.14)
+			_factor_rubber_band = maxf(_factor_rubber_band, 1.15)
 			var diff_local: Vector3 = transform.basis.inverse() * diff
 			var lado_jugador: float = signf(diff_local.x) if absf(diff_local.x) > 0.4 else -signf(_desplazamiento_lateral)
 			_desplazamiento_objetivo = -lado_jugador * randf_range(2.2, 3.6)
@@ -551,13 +553,13 @@ func _actualizar_rubber_band() -> void:
 		# El rival lidera sobre el jugador: mantiene carrera reñida sin escaparse de forma inalcanzable
 		var ventaja: float = -dist_proyectada
 		if ventaja > 95.0:
-			_factor_rubber_band = 0.87
+			_factor_rubber_band = 0.90
 		elif ventaja > 50.0:
-			_factor_rubber_band = 0.92
+			_factor_rubber_band = 0.94
 		elif ventaja > 18.0:
-			_factor_rubber_band = 0.97
+			_factor_rubber_band = 0.98
 		else:
-			_factor_rubber_band = 1.04
+			_factor_rubber_band = 1.05
 		# Bloqueo defensivo si el jugador intenta atacar por detrás (< 15m) y no estamos bajo impacto
 		if ventaja > 1.5 and ventaja < 15.0 and _urgencia_evasion < 0.25 and _bloqueo_ia_choque_timer <= 0.0:
 			var diff_local_b: Vector3 = transform.basis.inverse() * diff
@@ -578,7 +580,7 @@ func _intentar_disparar_cohete() -> void:
 		var dir: Vector3 = diff.normalized()
 		if fwd.dot(dir) > 0.25:
 			_ejecutar_disparo_cohete()
-			_timer_misil = randf_range(10.0, 18.0)
+			_timer_misil = randf_range(8.0, 14.5)
 			return
 	
 	_timer_misil = 2.0
@@ -627,9 +629,13 @@ func _intentar_activar_turbo() -> void:
 		_timer_turbo = 3.5
 		return
 	
-	if necesita_turbo or randf() < 0.65:
-		activar_turbo(randf_range(2.4, 3.2))
-		_timer_turbo = randf_range(8.5, 15.0)
+	var muy_rezagado: bool = (-ventaja_actual) > 25.0
+	if muy_rezagado:
+		activar_turbo(randf_range(2.8, 3.8))
+		_timer_turbo = randf_range(5.2, 8.8)
+	elif necesita_turbo or randf() < 0.72:
+		activar_turbo(randf_range(2.4, 3.3))
+		_timer_turbo = randf_range(7.5, 13.0)
 	else:
 		_timer_turbo = 2.5
 

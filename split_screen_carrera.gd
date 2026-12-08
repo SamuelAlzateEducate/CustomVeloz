@@ -2,6 +2,8 @@ extends Node
 
 ## SplitScreenCarrera - Orquesta la pantalla dividida horizontal para 2 jugadores.
 
+const PODERES_FILA_SCN := preload("res://hud_poderes_fila.gd")
+
 var _vbox: VBoxContainer = null
 var _svc_p1: SubViewportContainer = null
 var _svc_p2: SubViewportContainer = null
@@ -26,6 +28,7 @@ var _l2_aleron: Label = null
 var _l2_rebufo: Label = null
 var _l2_cohete: Label = null
 var _pb2_nitro: ProgressBar = null
+var _barra2_poderes: Control = null
 
 # Panel de Posición y Minimapa P2
 var _panel2_pos: Panel = null
@@ -324,15 +327,26 @@ func _crear_hud_p2(root: Node) -> void:
 	_l2_cohete.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_l2_cohete.text = ""
 
+	# Fila horizontal de 3 cuadros de poderes para Jugador 2 (arriba-centro de mitad inferior)
+	_barra2_poderes = PODERES_FILA_SCN.new()
+	_barra2_poderes.configurar("B", "C", 48.0, 8.0)
+	_barra2_poderes.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_barra2_poderes.offset_left = -80
+	_barra2_poderes.offset_right = 80
+	_barra2_poderes.offset_top = 368
+	_barra2_poderes.offset_bottom = 434
+	_barra2_poderes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_p2_cl.add_child(_barra2_poderes)
+
 	# Controles P2 abajo a la izquierda
 	var l_ctrl := _etiqueta(_hud_p2_cl, 12, Color(0.5, 0.65, 0.75, 1))
 	l_ctrl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	l_ctrl.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	l_ctrl.offset_left = 24
 	l_ctrl.offset_top = -34
-	l_ctrl.offset_right = 650
+	l_ctrl.offset_right = 700
 	l_ctrl.offset_bottom = -14
-	l_ctrl.text = "[FLECHAS] Conducir   [NUM 0 / M] Derrape   [NUM 1 / N] Turbo   [NUM 2 / B] Misil"
+	l_ctrl.text = "[FLECHAS] Conducir   [NUM 0 / M] Derrape   [NUM 1 / N] Turbo   [B / 2] Poder   [C] Rotar"
 
 	# --- Panel de Posición P2 (arriba a la derecha de la mitad inferior) ---
 	_panel2_pos = Panel.new()
@@ -502,14 +516,13 @@ func _actualizar_hud_p2() -> void:
 				_l2_nitro.text = "TURBO [NUM 1 / N] %d%%" % int(round(n.carga * 100.0))
 				_l2_nitro.add_theme_color_override("font_color", Color(1, 0.92, 0, 1))
 
-	# Cohetes P2
+	# Fila de poderes P2
+	var poderes2_val: Variant = _jugador2.get("poderes_cola")
+	var lista2: Array = poderes2_val if poderes2_val is Array else []
+	if _barra2_poderes:
+		_barra2_poderes.actualizar_poderes(lista2)
 	if _l2_cohete:
-		var cohetes_val: Variant = _jugador2.get("cohetes_cargados") if "cohetes_cargados" in _jugador2 else 0
-		var cohetes: int = int(cohetes_val)
-		if cohetes > 0:
-			_l2_cohete.text = "MISIL [NUM 2 / B] x%d" % cohetes
-		else:
-			_l2_cohete.text = ""
+		_l2_cohete.text = ""
 
 	# Minimapa P2
 	if not _mapa2_listo and pista and "centro" in pista and pista.centro.size() > 0:
