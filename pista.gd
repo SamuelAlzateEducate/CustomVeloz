@@ -361,6 +361,8 @@ func _material_brillo(color: Color, energia: float = 1.5) -> StandardMaterial3D:
 
 func _area(padre: Node, pos: Vector3, yaw: float, tam: Vector3) -> Area3D:
 	var a := Area3D.new()
+	# Detectar tanto jugadores (capa 1) como rivales IA (capa 8)
+	a.collision_mask = 1 | 8
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = tam
@@ -555,12 +557,23 @@ func _esferas_verdes() -> void:
 		var pos := pos_en(s) + der_en(s) * esferas_lado[k] + Vector3(0, 1.2, 0)
 		_crear_esfera_verde_en(pos, "EsferaVerde%d" % (k + 1))
 
-func _reaparecer_esfera(a: Area3D, demora: float = 1.0) -> void:
+const DEMORA_REAPARICION_ESFERA := 2.8
+
+func _reaparecer_esfera(a: Area3D, demora: float = DEMORA_REAPARICION_ESFERA) -> void:
 	get_tree().create_timer(demora).timeout.connect(func():
 		if is_instance_valid(a):
 			a.visible = true
 			a.set_deferred("monitoring", true)
 	)
+
+func _consumir_esfera(body: Node3D, a: Area3D) -> void:
+	a.visible = false
+	a.set_deferred("monitoring", false)
+	_reaparecer_esfera(a, DEMORA_REAPARICION_ESFERA)
+	if body.is_in_group("jugador"):
+		var eventos = get_tree().get_first_node_in_group("eventos")
+		if eventos and eventos.has_method("_on_evento"):
+			eventos._on_evento(a.global_position)
 
 func _on_esfera(body: Node3D, a: Area3D) -> void:
 	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
@@ -568,19 +581,12 @@ func _on_esfera(body: Node3D, a: Area3D) -> void:
 	if body.has_method("recoger_poder"):
 		if body.has_method("puede_recoger_poder") and not body.puede_recoger_poder():
 			return
-		a.visible = false
-		a.set_deferred("monitoring", false)
-		_reaparecer_esfera(a, 1.0)
+		_consumir_esfera(body, a)
 		body.recoger_poder("aleron")
 	else:
-		a.visible = false
-		a.set_deferred("monitoring", false)
-		_reaparecer_esfera(a, 1.0)
+		_consumir_esfera(body, a)
 		if body.has_method("aplicar_mejora"):
 			body.aplicar_mejora(mejora_kmh)
-	var eventos = get_tree().get_first_node_in_group("eventos")
-	if eventos and eventos.has_method("_on_evento"):
-		eventos._on_evento(a.global_position)
 	print("[pista] esfera verde recogida por: ", body.name, " (+", mejora_kmh, " km/h)")
 
 func _crear_esfera_turbo_en(pos: Vector3, nombre: String) -> void:
@@ -621,14 +627,10 @@ func _on_esfera_nitro(body: Node3D, a: Area3D) -> void:
 	if body.has_method("recoger_poder"):
 		if body.has_method("puede_recoger_poder") and not body.puede_recoger_poder():
 			return
-		a.visible = false
-		a.set_deferred("monitoring", false)
-		_reaparecer_esfera(a, 1.0)
+		_consumir_esfera(body, a)
 		body.recoger_poder("turbo")
 	else:
-		a.visible = false
-		a.set_deferred("monitoring", false)
-		_reaparecer_esfera(a, 1.0)
+		_consumir_esfera(body, a)
 		if body.has_method("activar_turbo_esfera"):
 			body.activar_turbo_esfera()
 		else:
@@ -636,9 +638,6 @@ func _on_esfera_nitro(body: Node3D, a: Area3D) -> void:
 			if n and n.has_method("recargar_nitro"):
 				n.recargar_nitro(1.0)
 			body.velocity += -body.global_transform.basis.z * 5.5
-	var eventos = get_tree().get_first_node_in_group("eventos")
-	if eventos and eventos.has_method("_on_evento"):
-		eventos._on_evento(a.global_position)
 	print("[pista] esfera amarilla (turbo) recogida por: ", body.name)
 
 # ------------------------------------------------------------------ esferas de cohete (rojo combate)
@@ -697,19 +696,12 @@ func _on_esfera_cohete(body: Node3D, a: Area3D) -> void:
 	if body.has_method("recoger_poder"):
 		if body.has_method("puede_recoger_poder") and not body.puede_recoger_poder():
 			return
-		a.visible = false
-		a.set_deferred("monitoring", false)
-		_reaparecer_esfera(a, 1.0)
+		_consumir_esfera(body, a)
 		body.recoger_poder("cohete")
 	else:
-		a.visible = false
-		a.set_deferred("monitoring", false)
-		_reaparecer_esfera(a, 1.0)
+		_consumir_esfera(body, a)
 		if body.has_method("recoger_cohete"):
 			body.recoger_cohete()
-	var eventos = get_tree().get_first_node_in_group("eventos")
-	if eventos and eventos.has_method("_on_evento"):
-		eventos._on_evento(a.global_position)
 	print("[pista] esfera roja (cohete) recogida por: ", body.name)
 
 func _conos() -> void:

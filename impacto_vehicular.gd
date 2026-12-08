@@ -85,6 +85,7 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 		var vel_j := velocidad_previa if carro == jugador else velocidad_otro
 		var vel_r := velocidad_otro if carro == jugador else velocidad_previa
 		var prioridad_jugador := jugador != null and rival != null and _jugador_atacando_con_prioridad(jugador, rival, vel_j, vel_r, punto_global)
+		var prioridad_rival := jugador != null and rival != null and not prioridad_jugador and _rival_atacando_con_prioridad(rival, jugador, vel_r, vel_j, punto_global)
 		if prioridad_jugador:
 			var impulso_jugador := normal_plana * (fuerza * 0.22) if carro == jugador else -normal_plana * (fuerza * 0.22)
 			var impulso_rival := -normal_plana * (fuerza * 1.45) if carro == jugador else normal_plana * (fuerza * 1.45)
@@ -94,6 +95,17 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 			_aplicar_perdida(rival, perdida_velocidad * 0.55)
 			_notificar_impacto(jugador, punto_global, impulso_jugador, maxf(velocidad_impacto * 0.40, 1.8), false)
 			_notificar_impacto(rival, punto_global, impulso_rival, maxf(velocidad_impacto, fuerza * 2.2), true)
+		elif prioridad_rival:
+			var impulso_jugador := normal_plana * (fuerza * 1.38) if carro == jugador else -normal_plana * (fuerza * 1.38)
+			var impulso_rival := -normal_plana * (fuerza * 0.24) if carro == jugador else normal_plana * (fuerza * 0.24)
+			_agregar_impulso(jugador, impulso_jugador)
+			_agregar_impulso(rival, impulso_rival)
+			_aplicar_perdida(jugador, perdida_velocidad * 0.50)
+			_aplicar_perdida(rival, perdida_velocidad * 0.16)
+			_notificar_impacto(jugador, punto_global, impulso_jugador, maxf(velocidad_impacto, fuerza * 2.1), true)
+			_notificar_impacto(rival, punto_global, impulso_rival, maxf(velocidad_impacto * 0.42, 1.8), false)
+			if jugador.has_method("marcar_golpe_rival"):
+				jugador.call("marcar_golpe_rival")
 		else:
 			# Quien embiste con más intención/momentum mantiene mejor trayectoria; quien recibe cede espacio.
 			var puntaje_carro := _puntaje_empuje_hacia(carro, otro_vehiculo, velocidad_previa - velocidad_otro, -normal_plana)
@@ -114,6 +126,10 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 					carro.call("marcar_golpe_jugador")
 				if ((not carro_es_victima) or velocidad_impacto >= 8.0) and otro_vehiculo.has_method("marcar_golpe_jugador"):
 					otro_vehiculo.call("marcar_golpe_jugador")
+			elif jugador != null and rival != null:
+				var j_es_victima := (carro == jugador and carro_es_victima) or (otro_vehiculo == jugador and not carro_es_victima)
+				if (j_es_victima or velocidad_impacto >= 5.5) and jugador.has_method("marcar_golpe_rival"):
+					jugador.call("marcar_golpe_rival")
 	else:
 		_agregar_impulso(carro, impulso_carro * (0.45 if es_baranda_estatica else 1.0))
 		if not es_barrera_con_respuesta:
@@ -132,11 +148,12 @@ static func procesar(carro: CharacterBody3D, colision: KinematicCollision3D, vel
 		_reproducir_sonido(carro, punto_global, velocidad_impacto)
 
 	var involucra_jugador := carro.is_in_group("jugador") or (es_vehiculo and otro_vehiculo.is_in_group("jugador"))
+	var chocado_auto := (carro.has_method("fue_golpeado_por_jugador") and bool(carro.call("fue_golpeado_por_jugador"))) or (carro.has_method("fue_golpeado_por_rival") and bool(carro.call("fue_golpeado_por_rival")))
 	if ConfigJuego.dos_jugadores:
-		# En 2 jugadores aplica hitstop cuando ambos jugadores chocan entre sí o en un Wall Takedown provocado por el otro jugador.
-		involucra_jugador = (es_vehiculo and carro.is_in_group("jugador") and otro_vehiculo.is_in_group("jugador")) or (es_baranda_estatica and carro.has_method("fue_golpeado_por_jugador") and bool(carro.call("fue_golpeado_por_jugador")))
-	elif not involucra_jugador and es_baranda_estatica and carro.has_method("fue_golpeado_por_jugador"):
-		involucra_jugador = bool(carro.call("fue_golpeado_por_jugador"))
+		# En 2 jugadores aplica hitstop cuando ambos jugadores chocan entre sí o en un Wall Takedown provocado por otro vehículo.
+		involucra_jugador = (es_vehiculo and carro.is_in_group("jugador") and otro_vehiculo.is_in_group("jugador")) or (es_baranda_estatica and chocado_auto)
+	elif not involucra_jugador and es_baranda_estatica and chocado_auto:
+		involucra_jugador = true
 	if involucra_jugador:
 		var umbral_hitstop := _leer_ajuste(carro, "umbral_hitstop_choque", 15.0)
 		var velocidad_para_hitstop := cierre if es_baranda_estatica else velocidad_impacto
@@ -171,23 +188,23 @@ static func _procesar_empuje_continuo(carro: CharacterBody3D, otro_vehiculo: Cha
 			empujador = carro
 			victima = otro_vehiculo
 			dir_empuje_victima = -normal_plana
-		elif otro_vehiculo.has_method("esta_atacando_embestida") and bool(otro_vehiculo.call("esta_atacando_embestida")) and puntaje_otro > puntaje_carro + 0.20:
+		elif (otro_vehiculo.has_method("esta_atacando_embestida") and bool(otro_vehiculo.call("esta_atacando_embestida")) and puntaje_otro > puntaje_carro + 0.10) or puntaje_otro > puntaje_carro + 0.35:
 			empujador = otro_vehiculo
 			victima = carro
 			dir_empuje_victima = normal_plana
-			fuerza_empuje = 11.5
-			retroceso = 3.5
+			fuerza_empuje = 14.0 if bool(otro_vehiculo.call("esta_atacando_embestida")) else 11.5
+			retroceso = 3.2
 	elif otro_vehiculo.is_in_group("jugador") and carro.is_in_group("rival"):
 		if puntaje_otro > 0.20 and puntaje_otro >= puntaje_carro - 0.10:
 			empujador = otro_vehiculo
 			victima = carro
 			dir_empuje_victima = normal_plana
-		elif carro.has_method("esta_atacando_embestida") and bool(carro.call("esta_atacando_embestida")) and puntaje_carro > puntaje_otro + 0.20:
+		elif (carro.has_method("esta_atacando_embestida") and bool(carro.call("esta_atacando_embestida")) and puntaje_carro > puntaje_otro + 0.10) or puntaje_carro > puntaje_otro + 0.35:
 			empujador = carro
 			victima = otro_vehiculo
 			dir_empuje_victima = -normal_plana
-			fuerza_empuje = 11.5
-			retroceso = 3.5
+			fuerza_empuje = 14.0 if bool(carro.call("esta_atacando_embestida")) else 11.5
+			retroceso = 3.2
 	elif ambos_jugadores:
 		fuerza_empuje = 14.5
 		retroceso = 3.5
@@ -398,6 +415,20 @@ static func _jugador_atacando_con_prioridad(jugador: CharacterBody3D, rival: Cha
 		if pit_al_jugador or puntaje_rival > puntaje_jugador + 0.20:
 			return false
 	return turbo_o_rebufo or embestida_frontal or golpe_esquina_trasera or (golpe_lateral and maniobra)
+
+static func _rival_atacando_con_prioridad(rival: CharacterBody3D, jugador: CharacterBody3D, velocidad_rival: Vector3, velocidad_jugador: Vector3, punto_global: Vector3) -> bool:
+	var local_hit_jugador: Vector3 = jugador.global_transform.basis.inverse() * (punto_global - jugador.global_position)
+	var pit_al_jugador := local_hit_jugador.z > 0.20 and absf(local_hit_jugador.x) > 0.28
+	var hacia_j := jugador.global_position - rival.global_position
+	if hacia_j.length_squared() < 0.01:
+		return false
+	var dir_r_j := Vector3(hacia_j.x, 0.0, hacia_j.z).normalized()
+	var puntaje_r := _puntaje_empuje_hacia(rival, jugador, velocidad_rival - velocidad_jugador, dir_r_j)
+	var puntaje_j := _puntaje_empuje_hacia(jugador, rival, velocidad_jugador - velocidad_rival, -dir_r_j)
+	var en_embestida := rival.has_method("esta_atacando_embestida") and bool(rival.call("esta_atacando_embestida"))
+	if en_embestida and (pit_al_jugador or puntaje_r >= puntaje_j):
+		return true
+	return pit_al_jugador and puntaje_r > puntaje_j + 0.20
 
 static func _registrar_impacto_pareja(origen: Node, otro: Object, cuadro: int, fuerza: float, cooldown: float) -> bool:
 	var id_otro := str(otro.get_instance_id())

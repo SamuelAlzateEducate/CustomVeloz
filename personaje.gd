@@ -137,6 +137,7 @@ var _stun_timer: float = 0.0
 var _stun_duracion_total: float = 0.0
 var _stun_intensidad: float = 0.0
 var _ultimo_golpe_jugador_timer: float = 0.0
+var _ultimo_golpe_rival_timer: float = 0.0
 var _takedown_activo: bool = false
 var _takedown_timer: float = 0.0
 var _takedown_yaw: float = 0.0
@@ -303,6 +304,7 @@ func _physics_process(delta):
 	_stun_timer = maxf(_stun_timer - delta, 0.0)
 	_stun_intensidad = clampf(_stun_timer / maxf(_stun_duracion_total, 0.001), 0.0, 1.0)
 	_ultimo_golpe_jugador_timer = maxf(_ultimo_golpe_jugador_timer - delta, 0.0)
+	_ultimo_golpe_rival_timer = maxf(_ultimo_golpe_rival_timer - delta, 0.0)
 	_yaw_choque = move_toward(_yaw_choque, 0.0, 6.0 * delta)
 	_roll_choque_velocidad += (-_roll_choque * 30.0 - _roll_choque_velocidad * 8.0) * delta
 	_roll_choque = clampf(_roll_choque + _roll_choque_velocidad * delta, -inclinacion_impacto_max, inclinacion_impacto_max)
@@ -1047,8 +1049,14 @@ func aplicar_perdida_choque(perdida_ms: float) -> void:
 func marcar_golpe_jugador() -> void:
 	_ultimo_golpe_jugador_timer = 2.6
 
+func marcar_golpe_rival() -> void:
+	_ultimo_golpe_rival_timer = 2.6
+
 func fue_golpeado_por_jugador() -> bool:
 	return _ultimo_golpe_jugador_timer > 0.0
+
+func fue_golpeado_por_rival() -> bool:
+	return _ultimo_golpe_rival_timer > 0.0
 
 ## Empuje sostenido puerta con puerta entre jugadores o contra rivales.
 func recibir_empuje_continuo(impulso_frame: Vector3, torque_yaw: float, de_jugador: bool = false) -> void:
@@ -1065,6 +1073,11 @@ func recibir_empuje_continuo(impulso_frame: Vector3, torque_yaw: float, de_jugad
 		_ultimo_golpe_jugador_timer = 2.6
 		_stun_duracion_total = maxf(_stun_duracion_total, 0.28)
 		_stun_timer = maxf(_stun_timer, 0.24)
+		_stun_intensidad = clampf(_stun_timer / maxf(_stun_duracion_total, 0.001), 0.0, 1.0)
+	elif horiz.length() > 0.01:
+		_ultimo_golpe_rival_timer = 2.6
+		_stun_duracion_total = maxf(_stun_duracion_total, 0.26)
+		_stun_timer = maxf(_stun_timer, 0.22)
 		_stun_intensidad = clampf(_stun_timer / maxf(_stun_duracion_total, 0.001), 0.0, 1.0)
 	if camara and camara.has_method("aplicar_impacto"):
 		camara.call("aplicar_impacto", 0.12, horiz)
@@ -1087,13 +1100,16 @@ func recibir_impacto_vehicular(impulso: Vector3, torque_yaw: float, velocidad_im
 		_stun_duracion_total = maxf(_stun_duracion_total, dur_stun)
 		_stun_timer = maxf(_stun_timer, dur_stun)
 		_stun_intensidad = maxf(_stun_intensidad, clampf(impacto, 0.35, 1.0))
-	if ConfigJuego.dos_jugadores and es_victima and _ultimo_golpe_jugador_timer > 0.0:
+		if _ultimo_golpe_jugador_timer <= 0.0:
+			_ultimo_golpe_rival_timer = 2.6
+	var golpeado_reciente := _ultimo_golpe_jugador_timer > 0.0 or _ultimo_golpe_rival_timer > 0.0
+	if es_victima and golpeado_reciente:
 		var golpe_pit := local_hit.z > 0.25 and absf(local_hit.x) > 0.35
 		var ya_inestable := _stun_intensidad > 0.55 or absf(_yaw_choque) > umbral_takedown_yaw
-		if velocidad_impacto >= umbral_takedown_velocidad and (golpe_pit or ya_inestable):
+		if (velocidad_impacto >= umbral_takedown_velocidad and (golpe_pit or ya_inestable)) or (golpe_pit and ya_inestable and velocidad_impacto >= 11.5):
 			_iniciar_takedown(impulso, torque_yaw)
 
-## Las barreras también deben inclinar el modelo, comunicar el golpe a su cámara y disparar Takedowns en 2J.
+## Las barreras también deben inclinar el modelo, comunicar el golpe a su cámara y disparar Takedowns (1J y 2J).
 func recibir_impacto_barrera(velocidad_cierre: float, normal: Vector3, _punto_global: Vector3, es_barrera: bool = false) -> void:
 	var impacto := clampf((velocidad_cierre - 2.0) / 18.0, 0.0, 1.0)
 	var lado := signf(normal.dot(global_transform.basis.x))
@@ -1101,9 +1117,10 @@ func recibir_impacto_barrera(velocidad_cierre: float, normal: Vector3, _punto_gl
 	_pitch_choque = clampf(_pitch_choque + impacto * 0.08, -0.22, 0.22)
 	if camara and camara.has_method("aplicar_impacto"):
 		camara.call("aplicar_impacto", impacto, normal)
-	var recientemente_chocado := _ultimo_golpe_jugador_timer > 0.0 or (ConfigJuego.dos_jugadores and _stun_timer > 0.05)
-	if es_barrera and ConfigJuego.dos_jugadores and recientemente_chocado:
-		if velocidad_cierre >= umbral_takedown_barrera or (_ultimo_golpe_jugador_timer > 0.0 and velocidad_cierre >= umbral_takedown_barrera_empujado):
+	var empujado_por_auto := _ultimo_golpe_jugador_timer > 0.0 or _ultimo_golpe_rival_timer > 0.0
+	var recientemente_chocado := empujado_por_auto or _stun_timer > 0.05
+	if es_barrera and recientemente_chocado:
+		if velocidad_cierre >= umbral_takedown_barrera or (empujado_por_auto and velocidad_cierre >= umbral_takedown_barrera_empujado):
 			var rebote := Vector3(normal.x, 0.0, normal.z) * clampf(velocidad_cierre * 0.22, 1.6, 4.2)
 			_iniciar_takedown(rebote, lado * velocidad_cierre * 0.16)
 			return
@@ -1130,7 +1147,7 @@ func _iniciar_takedown(impulso: Vector3, torque_yaw: float) -> void:
 	_sonido_impacto_jugador()
 	if camara and camara.has_method("aplicar_impacto"):
 		camara.call("aplicar_impacto", 1.0, impulso)
-	print("[Takedown 2J] Jugador ", jugador_id, " salió volando tras un impacto PIT/barrera")
+	print("[Takedown] Jugador ", jugador_id, " salió volando tras un impacto PIT/barrera")
 
 func _procesar_takedown(delta: float) -> void:
 	_takedown_timer = maxf(_takedown_timer - delta, 0.0)
@@ -1168,6 +1185,7 @@ func _recuperar_takedown() -> void:
 	_stun_timer = 0.0
 	_stun_intensidad = 0.0
 	_ultimo_golpe_jugador_timer = 0.0
+	_ultimo_golpe_rival_timer = 0.0
 	giro_angular_actual = 0.0
 	volante_actual = 0.0
 	angulo_ruedas_actual = 0.0
@@ -1188,6 +1206,7 @@ func cancelar_takedown() -> void:
 	_stun_timer = 0.0
 	_stun_intensidad = 0.0
 	_ultimo_golpe_jugador_timer = 0.0
+	_ultimo_golpe_rival_timer = 0.0
 	floor_snap_length = pegado_al_suelo
 	if is_instance_valid(modelo_nodo):
 		modelo_nodo.rotation = _modelo_rot_base

@@ -710,19 +710,19 @@ func _evaluar_oportunidad_embestida() -> void:
 	if _stun_timer > 0.0 or _bloqueo_ia_choque_timer > 0.0 or reloj_impactado > 0.0 or _urgencia_evasion > 0.22 or _maniobra_reversa or _takedown_activo:
 		return
 
-	_eval_embestida_timer = 0.65
-	var j_cerca := _jugador_cercano(9.5)
+	_eval_embestida_timer = 0.55
+	var j_cerca := _jugador_cercano(11.0)
 	if not is_instance_valid(j_cerca):
 		return
 	var a_jug: Vector3 = j_cerca.global_position - global_position
 	var local_j: Vector3 = transform.basis.inverse() * a_jug
-	if local_j.z < -7.0 or local_j.z > 2.5 or absf(local_j.x) < 1.1 or absf(local_j.x) > 4.6:
+	if local_j.z < -8.0 or local_j.z > 3.0 or absf(local_j.x) < 0.75 or absf(local_j.x) > 5.0:
 		return
-	if randf() < clampf(0.62 * agresividad, 0.0, 0.90):
+	if randf() < clampf(0.68 * agresividad, 0.0, 0.92):
 		_objetivo_embestida = j_cerca
-		_modo_ataque_pit = local_j.z < -1.4
-		_embestida_timer = randf_range(0.95, 1.50)
-		_cooldown_embestida = randf_range(6.0, 10.5)
+		_modo_ataque_pit = local_j.z < -1.2
+		_embestida_timer = randf_range(1.05, 1.65)
+		_cooldown_embestida = randf_range(4.0, 7.2)
 
 func fue_golpeado_por_jugador() -> bool:
 	return _ultimo_golpe_jugador_timer > 0.0
