@@ -327,14 +327,14 @@ func _crear_hud_p2(root: Node) -> void:
 	_l2_cohete.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_l2_cohete.text = ""
 
-	# Fila horizontal de 3 cuadros de poderes para Jugador 2 (arriba-centro de mitad inferior)
+	# Fila horizontal de 3 cuadros de poderes con modelos 3D en parte inferior para J2
 	_barra2_poderes = PODERES_FILA_SCN.new()
-	_barra2_poderes.configurar("B", "C", 48.0, 8.0)
-	_barra2_poderes.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_barra2_poderes.offset_left = -80
-	_barra2_poderes.offset_right = 80
-	_barra2_poderes.offset_top = 368
-	_barra2_poderes.offset_bottom = 434
+	_barra2_poderes.configurar("B", "C", 50.0, 8.0)
+	_barra2_poderes.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_barra2_poderes.offset_left = -454
+	_barra2_poderes.offset_right = -288
+	_barra2_poderes.offset_top = -78
+	_barra2_poderes.offset_bottom = -10
 	_barra2_poderes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_p2_cl.add_child(_barra2_poderes)
 

@@ -1353,11 +1353,11 @@ func _actualizar_rebufo(delta: float) -> void:
 			continue
 		var diff: Vector3 = otro.global_position - pos_mi
 		var dist_adelante: float = diff.dot(fwd)
-		# Cono de rebufo: de 2.0m a 25.0m por delante
-		if dist_adelante > 2.0 and dist_adelante < 25.0:
+		# Cono de rebufo: de 2.0m a 26.0m por delante
+		if dist_adelante > 2.0 and dist_adelante < 26.0:
 			var dist_lateral: float = absf(diff.dot(der))
-			# Alineación transversal dentro del flujo de aire (máximo 2.6m de desvío)
-			if dist_lateral < 2.6:
+			# Alineación transversal dentro del flujo de aire (máximo 2.8m de desvío)
+			if dist_lateral < 2.8:
 				var fwd_otro: Vector3 = -otro.global_transform.basis.z.normalized()
 				# Mismo sentido de marcha
 				if fwd.dot(fwd_otro) > 0.60:
@@ -1369,9 +1369,9 @@ func _actualizar_rebufo(delta: float) -> void:
 	if carro_lider != null and absf(rapidez_actual) > 9.5:
 		en_rebufo = true
 		tiempo_rebufo += delta
-		# Si se mantiene 0.70s dentro de la estela aerodinámica, activa el slingshot de rebase
-		if tiempo_rebufo >= 0.70 and impulso_rebase <= 0.0:
-			impulso_rebase = 1.8 # 1.8 segundos de sobreimpulso equilibrado para adelantar
+		# Si se mantiene 0.65s dentro de la estela aerodinámica, activa el slingshot de rebase
+		if tiempo_rebufo >= 0.65 and impulso_rebase <= 0.0:
+			impulso_rebase = 1.9 # 1.9 segundos de sobreimpulso equilibrado para adelantar
 			tiempo_rebufo = 0.0
 			if _snd_rebufo and _snd_rebufo.stream and not _snd_rebufo.playing and _cooldown_snd_rebufo <= 0.0:
 				_cooldown_snd_rebufo = 3.5 # Evitar repeticiones molestas consecutivas
@@ -1382,13 +1382,13 @@ func _actualizar_rebufo(delta: float) -> void:
 		en_rebufo = false
 		tiempo_rebufo = maxf(tiempo_rebufo - delta * 1.5, 0.0)
 
-	# Multiplicador aerodinámico calibrado (equilibrado sin disparar demasiado la velocidad):
-	# - En succión constante: +8% de velocidad máxima
-	# - En impulso de rebase (slingshot): +14% de velocidad máxima
+	# Multiplicador aerodinámico calibrado (punto medio ágil sin exagerar):
+	# - En succión constante: +11% de velocidad máxima
+	# - En impulso de rebase (slingshot): +18% de velocidad máxima
 	if impulso_rebase > 0.0:
-		multiplicador_rebufo = 1.14
+		multiplicador_rebufo = 1.18
 	elif en_rebufo:
-		multiplicador_rebufo = 1.08
+		multiplicador_rebufo = 1.11
 	else:
 		multiplicador_rebufo = 1.0
 

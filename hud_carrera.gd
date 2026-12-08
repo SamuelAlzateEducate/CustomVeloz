@@ -221,17 +221,17 @@ func _ready() -> void:
 	l_cuenta.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	l_cuenta.offset_left = -200
 	l_cuenta.offset_right = 200
-	l_cuenta.offset_top = 100
+	l_cuenta.offset_top = 90
 	l_cuenta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	# Fila horizontal de 3 cuadros de poderes estilo Blur / Mario Kart
+	# Fila horizontal de 3 cuadros de poderes con modelos 3D en la parte inferior
 	barra_poderes = PODERES_FILA_SCN.new()
-	barra_poderes.configurar("E", "Q", 58.0, 10.0)
-	barra_poderes.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	barra_poderes.offset_left = -97
-	barra_poderes.offset_right = 97
-	barra_poderes.offset_top = 12
-	barra_poderes.offset_bottom = 88
+	barra_poderes.configurar("E", "Q", 64.0, 10.0)
+	barra_poderes.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	barra_poderes.offset_left = -106
+	barra_poderes.offset_right = 106
+	barra_poderes.offset_top = -96
+	barra_poderes.offset_bottom = -14
 	barra_poderes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(barra_poderes)
 
@@ -368,15 +368,16 @@ func _ready() -> void:
 		l_delta.offset_top = 110
 		l_delta.add_theme_font_size_override("font_size", 28)
 		
-		l_cuenta.offset_top = 74
+		l_cuenta.offset_top = 60
 		l_cuenta.add_theme_font_size_override("font_size", 72)
 
 		if barra_poderes:
-			barra_poderes.configurar("E", "Q", 48.0, 8.0)
-			barra_poderes.offset_left = -80
-			barra_poderes.offset_right = 80
-			barra_poderes.offset_top = 6
-			barra_poderes.offset_bottom = 72
+			barra_poderes.configurar("E", "Q", 50.0, 8.0)
+			barra_poderes.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+			barra_poderes.offset_left = -454
+			barra_poderes.offset_right = -288
+			barra_poderes.offset_top = 282
+			barra_poderes.offset_bottom = 350
 
 func _obtener_jugador_por_id(jid: int) -> Node3D:
 	for j in get_tree().get_nodes_in_group("jugador"):
@@ -471,19 +472,10 @@ func _process(_delta: float) -> void:
 		var lista_poderes: Array = poderes_val if poderes_val is Array else []
 		if barra_poderes:
 			barra_poderes.actualizar_poderes(lista_poderes)
-		if lista_poderes.size() > 0:
-			var sufijo := "[E] USAR PODER (%d/3)" % lista_poderes.size()
-			if lista_poderes.size() >= 2:
-				sufijo += "   [Q] ROTAR"
-			if ConfigJuego.dos_jugadores:
-				l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo   " + sufijo
-			else:
-				l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo   " + sufijo
+		if ConfigJuego.dos_jugadores:
+			l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Mover   [ESPACIO] Derrape   [SHIFT] Turbo"
 		else:
-			if ConfigJuego.dos_jugadores:
-				l_ayuda.text = "[ESC] Pausa   [W/A/S/D] Conducir   [ESPACIO] Derrape   [SHIFT] Turbo"
-			else:
-				l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo"
+			l_ayuda.text = "[ESC] Pausa   [R] Reiniciar   [ESPACIO] Derrapar   [SHIFT] Turbo"
 	if pista:
 		l_cuenta.text = pista.texto_cuenta
 		l_cuenta.add_theme_color_override("font_color", C_UI if pista.en_cuenta else Color("#76FF03"))

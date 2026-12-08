@@ -377,9 +377,7 @@ func _yaw(ade: Vector3) -> float:
 func _construir_juego() -> void:
 	_semaforo()
 	_checkpoints_y_meta()
-	_esferas_verdes()
-	_esferas_amarillas()
-	_esferas_cohete()
+	_filas_poderes_blur()
 	_conos()
 	_chicanas()
 	_luces_neon()
@@ -478,24 +476,84 @@ func _on_meta(body: Node3D) -> void:
 			if partida and partida.has_method("avisar_meta"):
 				partida.avisar_meta()
 
+func _filas_poderes_blur() -> void:
+	# Estaciones estilo Blur: 6 filas horizontales transversales a lo ancho de la pista,
+	# cada una con 3 poderes distintos alineados en carril izquierdo, centro y derecho.
+	var estaciones_s := PackedFloat32Array([70.0, 285.0, 630.0, 900.0, 1325.0, 1625.0])
+	var carriles_x := PackedFloat32Array([-4.0, 0.0, 4.0])
+	var patrones := [
+		["aleron", "turbo", "cohete"],
+		["cohete", "aleron", "turbo"],
+		["turbo", "cohete", "aleron"],
+	]
+	var mat_franja := _material_brillo(C_BORDE, 1.4)
+	mat_franja.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_franja.albedo_color = Color(0.0, 0.898, 1.0, 0.45)
+
+	var idx_v := 0
+	var idx_t := 0
+	var idx_c := 0
+	for k in estaciones_s.size():
+		var s: float = s_meta + estaciones_s[k]
+		var centro_p := pos_en(s)
+		var der_p := der_en(s)
+		var yaw_p := _yaw(adelante_en(s))
+
+		# Línea luminosa sutil en el asfalto uniendo los 3 poderes horizontales
+		var barra := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(9.6, 0.03, 0.26)
+		bm.material = mat_franja
+		barra.mesh = bm
+		barra.position = centro_p + Vector3(0.0, 0.04, 0.0)
+		barra.rotation.y = yaw_p
+		add_child(barra)
+
+		var orden: Array = patrones[k % patrones.size()]
+		for c_idx in 3:
+			var tipo: String = orden[c_idx]
+			var pos: Vector3 = centro_p + der_p * carriles_x[c_idx] + Vector3(0.0, 1.25, 0.0)
+			if tipo == "aleron":
+				idx_v += 1
+				_crear_esfera_verde_en(pos, "EsferaVerde%d" % idx_v)
+			elif tipo == "turbo":
+				idx_t += 1
+				_crear_esfera_turbo_en(pos, "EsferaTurbo%d" % idx_t)
+			else:
+				idx_c += 1
+				_crear_esfera_cohete_en(pos, "EsferaCohete%d" % idx_c)
+
+func _crear_esfera_verde_en(pos: Vector3, nombre: String) -> void:
+	var a := _area(self, pos, 0.0, Vector3(2.4, 2.6, 2.4))
+	a.name = nombre
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.48
+	sm.height = 0.96
+	sm.radial_segments = 12
+	sm.rings = 6
+	sm.material = _material_brillo(C_VERDE, 3.0)
+	mi.mesh = sm
+	a.add_child(mi)
+	var anillo := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.62
+	tm.outer_radius = 0.84
+	tm.rings = 14
+	tm.ring_segments = 7
+	tm.material = _material_brillo(C_VERDE, 2.2)
+	anillo.mesh = tm
+	anillo.name = "AnilloTurbo"
+	anillo.rotation_degrees = Vector3(45.0, 0.0, 0.0)
+	a.add_child(anillo)
+	_esferas.append(a)
+	a.body_entered.connect(_on_esfera.bind(a))
+
 func _esferas_verdes() -> void:
 	for k in esferas_s.size():
 		var s := s_meta + esferas_s[k]
 		var pos := pos_en(s) + der_en(s) * esferas_lado[k] + Vector3(0, 1.2, 0)
-		var a := _area(self, pos, 0.0, Vector3(2.6, 2.6, 2.6))
-		a.name = "EsferaVerde%d" % (k + 1)
-		# Esfera verde esmeralda pura (Alerón = +velocidad temporal)
-		var mi := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.55
-		sm.height = 1.1
-		sm.radial_segments = 12
-		sm.rings = 6
-		sm.material = _material_brillo(C_VERDE, 2.8)
-		mi.mesh = sm
-		a.add_child(mi)
-		_esferas.append(a)
-		a.body_entered.connect(_on_esfera.bind(a))
+		_crear_esfera_verde_en(pos, "EsferaVerde%d" % (k + 1))
 
 func _reaparecer_esfera(a: Area3D, demora: float = 1.0) -> void:
 	get_tree().create_timer(demora).timeout.connect(func():
@@ -525,36 +583,37 @@ func _on_esfera(body: Node3D, a: Area3D) -> void:
 		eventos._on_evento(a.global_position)
 	print("[pista] esfera verde recogida por: ", body.name, " (+", mejora_kmh, " km/h)")
 
+func _crear_esfera_turbo_en(pos: Vector3, nombre: String) -> void:
+	var a := _area(self, pos, 0.0, Vector3(2.4, 2.6, 2.4))
+	a.name = nombre
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.48
+	sm.height = 0.96
+	sm.radial_segments = 12
+	sm.rings = 6
+	sm.material = _material_brillo(C_AMARILLO, 3.2)
+	mi.mesh = sm
+	a.add_child(mi)
+	var anillo := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.62
+	tm.outer_radius = 0.84
+	tm.rings = 16
+	tm.ring_segments = 8
+	tm.material = _material_brillo(C_AMARILLO, 2.5)
+	anillo.mesh = tm
+	anillo.name = "AnilloTurbo"
+	anillo.rotation_degrees = Vector3(45.0, 0.0, 0.0)
+	a.add_child(anillo)
+	_esferas.append(a)
+	a.body_entered.connect(_on_esfera_nitro.bind(a))
+
 func _esferas_amarillas() -> void:
 	for k in esferas_nitro_s.size():
 		var s := s_meta + esferas_nitro_s[k]
 		var pos := pos_en(s) + der_en(s) * esferas_nitro_lado[k] + Vector3(0, 1.2, 0)
-		var a := _area(self, pos, 0.0, Vector3(3.2, 3.2, 3.2))
-		a.name = "EsferaTurbo%d" % (k + 1)
-		# Esfera central dorada de turbo
-		var mi := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.50
-		sm.height = 1.0
-		sm.radial_segments = 12
-		sm.rings = 6
-		sm.material = _material_brillo(C_AMARILLO, 3.2)
-		mi.mesh = sm
-		a.add_child(mi)
-		# Anillo orbital dorado (TorusMesh) para que se distinga instantáneamente
-		var anillo := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 0.65
-		tm.outer_radius = 0.90
-		tm.rings = 16
-		tm.ring_segments = 8
-		tm.material = _material_brillo(C_AMARILLO, 2.5)
-		anillo.mesh = tm
-		anillo.name = "AnilloTurbo"
-		anillo.rotation_degrees = Vector3(45.0, 0.0, 0.0)
-		a.add_child(anillo)
-		_esferas.append(a)
-		a.body_entered.connect(_on_esfera_nitro.bind(a))
+		_crear_esfera_turbo_en(pos, "EsferaTurbo%d" % (k + 1))
 
 func _on_esfera_nitro(body: Node3D, a: Area3D) -> void:
 	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
@@ -585,6 +644,41 @@ func _on_esfera_nitro(body: Node3D, a: Area3D) -> void:
 # ------------------------------------------------------------------ esferas de cohete (rojo combate)
 # Se colocan 4 esferas rojas escasas en puntos clave del circuito (cada ~440 m)
 # Al recogerla entrega 1 cohete (máx 3 almacenados).
+func _crear_esfera_cohete_en(pos: Vector3, nombre: String) -> void:
+	var a := _area(self, pos, 0.0, Vector3(2.4, 2.6, 2.4))
+	a.name = nombre
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.46
+	sm.height = 0.92
+	sm.radial_segments = 10
+	sm.rings = 5
+	sm.material = _material_brillo(C_ROJO_COMBATE, 3.5)
+	mi.mesh = sm
+	a.add_child(mi)
+	var anillo := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.62
+	tm.outer_radius = 0.84
+	tm.rings = 14
+	tm.ring_segments = 7
+	tm.material = _material_brillo(C_ROJO_COMBATE, 2.0)
+	anillo.mesh = tm
+	anillo.name = "AnilloCohete"
+	anillo.rotation_degrees = Vector3(45.0, 0.0, 0.0)
+	a.add_child(anillo)
+	var icono := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.0
+	cm.bottom_radius = 0.08
+	cm.height = 0.28
+	cm.radial_segments = 6
+	cm.material = _material_brillo(Color(1.0, 0.45, 0.0), 2.5)
+	icono.mesh = cm
+	a.add_child(icono)
+	_esferas.append(a)
+	a.body_entered.connect(_on_esfera_cohete.bind(a))
+
 func _esferas_cohete() -> void:
 	var posiciones_s := PackedFloat32Array([
 		210.0, 660.0, 1110.0, 1560.0
@@ -595,44 +689,7 @@ func _esferas_cohete() -> void:
 	for k in posiciones_s.size():
 		var s := s_meta + posiciones_s[k]
 		var pos := pos_en(s) + der_en(s) * lados[k] + Vector3(0, 1.3, 0)
-		var a := _area(self, pos, 0.0, Vector3(3.0, 3.0, 3.0))
-		a.name = "EsferaCohete%d" % (k + 1)
-		# Esfera roja central
-		var mi := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.48
-		sm.height = 0.96
-		sm.radial_segments = 10
-		sm.rings = 5
-		sm.material = _material_brillo(C_ROJO_COMBATE, 3.5)
-		mi.mesh = sm
-		a.add_child(mi)
-		# Anillo orbital rojo (lo diferencia visualmente de las otras esferas)
-		var anillo := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 0.62
-		tm.outer_radius = 0.86
-		tm.rings = 14
-		tm.ring_segments = 7
-		tm.material = _material_brillo(C_ROJO_COMBATE, 2.0)
-		anillo.mesh = tm
-		anillo.name = "AnilloCohete"
-		anillo.rotation_degrees = Vector3(45.0, 0.0, 0.0)
-		a.add_child(anillo)
-		# Icono de cohete: pequeño cilindro naranja apuntando arriba
-		var icono := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.0
-		cm.bottom_radius = 0.08
-		cm.height = 0.28
-		cm.radial_segments = 6
-		cm.material = _material_brillo(Color(1.0, 0.45, 0.0), 2.5)
-		icono.mesh = cm
-		icono.position = Vector3(0.0, 0.0, 0.0)
-		icono.rotation_degrees = Vector3(0.0, 0.0, 0.0)
-		a.add_child(icono)
-		_esferas.append(a)
-		a.body_entered.connect(_on_esfera_cohete.bind(a))
+		_crear_esfera_cohete_en(pos, "EsferaCohete%d" % (k + 1))
 
 func _on_esfera_cohete(body: Node3D, a: Area3D) -> void:
 	if (not body.is_in_group("jugador") and not body.is_in_group("rival")) or not a.visible:
