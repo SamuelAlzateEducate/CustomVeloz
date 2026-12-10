@@ -13,7 +13,12 @@ config_version=5
 config/name="CustomVeloz"
 run/main_scene="res://lobby.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
+boot_splash/image="res://boot_splash.png"
+boot_splash/bg_color=Color(0.0392157, 0.0509804, 0.129412, 1)
+boot_splash/fullsize=true
+boot_splash/use_filter=true
+boot_splash/show_image=true
 
 [display]
 
